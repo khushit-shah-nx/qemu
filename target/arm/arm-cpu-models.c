@@ -1,0 +1,300 @@
+/*
+ * ARM named CPU model definitions.
+ *
+ * Each model is defined as an array of MODEL_PROP macro, listing only
+ * the properties that DIFFER from the parent model.
+ *
+ * At realisation the parent chain is walked root-first and
+ * every level's props are applied via QOM, so the leaf's values
+ * naturally override its ancestors.
+ *
+ * Hierarchy:
+ *
+ *   kvm-base-v1                    KVM-imposed quirks (chain root)
+ *     arm-v8_4-a-v1                ARMv8.4-A architectural mandate
+ *       neoverse-v1-v1             Neoverse V1 (TRM 102649)
+ *         graviton3-v1             AWS Graviton3
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
+
+#include "qemu/osdep.h"
+#include "qapi/error.h"
+#include "qemu/error-report.h"
+#include "system/kvm.h"
+#include "cpu.h"
+#include "internals.h"
+#include "kvm_arm.h"
+#include "arm-cpu-models.h"
+#include "arm-cpu-props.h"
+#include "cpu-idregs.h"
+
+#define MODEL_PROP_FIELD_STR  str
+#define MODEL_PROP_FIELD_BOOL b
+#define MODEL_PROP_FIELD_NUM  num
+
+#define MODEL_PROP(_name, _type, _value) \
+    { .name = (_name), .type = ARM_MODEL_PROP_##_type, \
+      .u.MODEL_PROP_FIELD_##_type = (_value) }
+
+#define MODEL_PROP_END  { .name = NULL }
+
+static const ArmModelPropValue kvm_base_v1_props[] = {
+    MODEL_PROP("el0_mode", STR, "aarch64"),
+    MODEL_PROP("el1_mode", STR, "aarch64"),
+    MODEL_PROP("el2_mode", STR, "off"),
+    MODEL_PROP("el3_mode", STR, "off"),
+    MODEL_PROP("feat_AMU", STR, "off"),
+    MODEL_PROP("feat_MPAM", STR, "0.0"),
+    MODEL_PROP("feat_NV", STR, "0.0"),
+    MODEL_PROP("feat_MTE_FRAC", STR, "async"),
+    MODEL_PROP("hw_prop_CCIDX", STR, "32"),
+
+    MODEL_PROP_END,
+};
+
+static const ArmModelPropValue armv8_4_a_v1_props[] = {
+    MODEL_PROP("feat_CRC32", STR,  "on"),
+    MODEL_PROP("feat_ATOMIC", STR,  "on"),
+    MODEL_PROP("feat_HPDS", STR,  "on"),
+    MODEL_PROP("feat_LO", STR,  "on"),
+
+    MODEL_PROP("feat_DPB", STR,  "on"),
+    MODEL_PROP("feat_RAS", STR,  "1.0"),
+    MODEL_PROP("feat_PAN", STR,  "pan2"),
+    MODEL_PROP("feat_UAO", STR,  "on"),
+    MODEL_PROP("feat_CNP", STR,  "on"),
+    MODEL_PROP("feat_IESB", STR,  "on"),
+
+    MODEL_PROP("feat_DIT", STR,  "on"),
+    MODEL_PROP("feat_DBG", STR,  "v8p4"),
+    MODEL_PROP("feat_PMU", STR,  "v3p4"),
+    MODEL_PROP("feat_TS", STR,  "flagm"),
+    MODEL_PROP("feat_LRCPC", STR,  "lrcpc2"),
+    MODEL_PROP("feat_AT", STR,  "on"),
+    MODEL_PROP("hw_prop_IDS", STR,  "0x18"),
+
+    MODEL_PROP_END,
+};
+
+static const ArmModelPropValue neoverse_v1_v1_props[] = {
+    MODEL_PROP("cpu_implementer", NUM, 0x41),
+    MODEL_PROP("cpu_variant", NUM, 0x1),
+    MODEL_PROP("cpu_architecture", NUM, 0xF),
+    MODEL_PROP("cpu_partnum", NUM, 0xD40),
+    MODEL_PROP("cpu_revision", NUM, 0x1),
+
+    MODEL_PROP("hw_prop_BRPS", NUM, 0x5),
+    MODEL_PROP("hw_prop_WRPs", NUM, 0x3),
+    MODEL_PROP("hw_prop_CTX_CMPs", NUM, 0x1),
+    MODEL_PROP("feat_DoubleLock", STR, "off"),
+
+    MODEL_PROP("feat_RDM", STR, "on"),
+    MODEL_PROP("feat_DP", STR, "on"),
+    MODEL_PROP("feat_FHM", STR, "on"),
+
+    MODEL_PROP("feat_DPB", STR, "dpb2"),
+    MODEL_PROP("feat_JSCVT", STR, "on"),
+    MODEL_PROP("feat_FCMA", STR, "on"),
+    MODEL_PROP("feat_BF16", STR, "on"),
+    MODEL_PROP("feat_DGH", STR, "on"),
+    MODEL_PROP("feat_I8MM", STR, "on"),
+
+    MODEL_PROP("feat_FP", STR, "fp16"),
+    MODEL_PROP("feat_AdvSIMD", STR, "fp16"),
+    MODEL_PROP("feat_RAS", STR, "1.1_base"),
+    MODEL_PROP("feat_CSV2", STR, "1.0"),
+    MODEL_PROP("feat_CSV3", STR, "on"),
+
+    MODEL_PROP("feat_SSBS", STR, "ssbs2"),
+
+    MODEL_PROP("hw_prop_PARANGE", STR, "48"),
+    MODEL_PROP("hw_prop_ASIDBITS", STR, "16"),
+    MODEL_PROP("feat_BIGEND", STR, "on"),
+    MODEL_PROP("feat_SNSMEM", STR, "on"),
+    MODEL_PROP("hw_prop_TGRAN4", STR, "on"),
+    MODEL_PROP("hw_prop_TGRAN16", STR, "on"),
+    MODEL_PROP("hw_prop_TGRAN64", STR, "on"),
+    MODEL_PROP("hw_prop_TGRAN4_2", STR, "tgran4"),
+    MODEL_PROP("hw_prop_TGRAN16_2", STR, "tgran16"),
+    MODEL_PROP("hw_prop_TGRAN64_2", STR, "tgran64"),
+
+    MODEL_PROP("feat_HAFDBS", STR, "dbm"),
+    MODEL_PROP("hw_prop_VMIDBITS", STR, "16"),
+    MODEL_PROP("feat_VH", STR, "on"),
+    MODEL_PROP("feat_HPDS", STR, "hpds2"),
+    MODEL_PROP("feat_XNX", STR, "on"),
+    MODEL_PROP("feat_SpecSEI", STR, "off"),
+
+    MODEL_PROP("hw_prop_FWB", STR, "on"),
+    MODEL_PROP("feat_BBM", STR, "2"),
+    MODEL_PROP("feat_EVT", STR, "ttlbxs"),
+
+    MODEL_PROP("feat_E2H0", STR, "on"),
+
+    MODEL_PROP("hw_prop_IMInline", NUM, 4),
+    MODEL_PROP("hw_prop_L1IP", STR, "pipt"),
+    MODEL_PROP("hw_prop_DMInline", NUM, 4),
+    MODEL_PROP("hw_prop_ERG", NUM, 4),
+    MODEL_PROP("hw_prop_CWG", NUM, 4),
+
+    MODEL_PROP("hw_prop_BS", NUM, 0x4),
+
+    MODEL_PROP_END,
+};
+
+static const ArmModelPropValue graviton3_v1_props[] = {
+    MODEL_PROP("feat_AES", STR, "pmull"),
+    MODEL_PROP("feat_SHA1", STR, "on"),
+    MODEL_PROP("feat_SHA2", STR, "sha512"),
+    MODEL_PROP("feat_SHA3", STR, "on"),
+    MODEL_PROP("feat_SM3", STR, "on"),
+    MODEL_PROP("feat_SM4", STR, "on"),
+    MODEL_PROP("feat_RNDR", STR, "on"),
+
+    MODEL_PROP("hw_prop_IDC", BOOL, true),
+    MODEL_PROP("hw_prop_DIC", BOOL, true),
+
+    MODEL_PROP("cpu_revidr", NUM, 1),
+
+    MODEL_PROP_END,
+};
+
+static const ArmNamedCpuModel arm_cpu_models[] = {
+    {
+        .name   = "kvm-base-v1",
+        .parent = NULL,
+        .props  = kvm_base_v1_props,
+    },
+    {
+        .name   = "arm-v8_4-a-v1",
+        .parent = "kvm-base-v1",
+        .props  = armv8_4_a_v1_props,
+    },
+    {
+        .name   = "neoverse-v1-v1",
+        .parent = "arm-v8_4-a-v1",
+        .props  = neoverse_v1_v1_props,
+    },
+    {
+        .name   = "graviton3-v1",
+        .parent = "neoverse-v1-v1",
+        .props  = graviton3_v1_props,
+    },
+};
+
+static ARMCPUInfo arm_named_cpu_infos[ARRAY_SIZE(arm_cpu_models)];
+static const ArmNamedCpuModel *arm_find_model(const char *name)
+{
+    size_t i;
+    for (i = 0; i < ARRAY_SIZE(arm_cpu_models); i++) {
+        if (g_str_equal(arm_cpu_models[i].name, name)) {
+            return &arm_cpu_models[i];
+        }
+    }
+    return NULL;
+}
+
+static void arm_apply_model_props(Object *obj, const ArmModelPropValue *props,
+                                  Error **errp)
+{
+    const ArmModelPropValue *pv;
+    ERRP_GUARD();
+
+    for (pv = props; pv->name; pv++) {
+        switch (pv->type) {
+        case ARM_MODEL_PROP_STR:
+            object_property_set_str(obj, pv->name, pv->u.str, errp);
+            break;
+        case ARM_MODEL_PROP_BOOL:
+            object_property_set_bool(obj, pv->name, pv->u.b, errp);
+            break;
+        case ARM_MODEL_PROP_NUM:
+            object_property_set_uint(obj, pv->name, pv->u.num, errp);
+            break;
+        default:
+            g_assert_not_reached();
+        }
+        if (*errp) {
+            error_prepend(errp, "property '%s': ", pv->name);
+            return;
+        }
+    }
+}
+
+static void arm_realize_model_chain(Object *obj, const ArmNamedCpuModel *model,
+                                    Error **errp)
+{
+    const ArmNamedCpuModel *cur, *parent;
+    const ArmNamedCpuModel *chain[ARRAY_SIZE(arm_cpu_models)];
+    size_t depth = 0;
+    for (cur = model; cur; ) {
+        if (depth >= ARRAY_SIZE(chain)) {
+            error_setg(errp, "model '%s': parent chain too deep "
+                       "(possible cycle)", model->name);
+            return;
+        }
+        chain[depth++] = cur;
+
+        if (!cur->parent) {
+            break;
+        }
+        parent = arm_find_model(cur->parent);
+        if (!parent) {
+            error_setg(errp, "model '%s': unknown parent '%s'",
+                       cur->name, cur->parent);
+            return;
+        }
+        cur = parent;
+    }
+
+    while (depth--) {
+        arm_apply_model_props(obj, chain[depth]->props, errp);
+        if (*errp) {
+            return;
+        }
+    }
+}
+
+static void arm_named_cpu_initfn(Object *obj)
+{
+    ARMCPU *cpu = ARM_CPU(obj);
+    ARMCPUClass *acc = ARM_CPU_GET_CLASS(obj);
+    const ArmNamedCpuModel *model = arm_find_model(acc->info->name);
+    if (!model) {
+        error_report("'%s' CPU model entry not found)",
+                     acc->info->name);
+        return;
+    }
+
+    if (!kvm_enabled()) {
+        error_report("'%s' CPU model requires KVM (-accel kvm)",
+                     acc->info->name);
+        return;
+    }
+
+    kvm_arm_set_cpu_features_from_host(cpu);
+    if (!arm_feature(&cpu->env, ARM_FEATURE_AARCH64)) {
+        return;
+    }
+
+    arm_idregs_reset_to_defaults(cpu);
+
+    aarch64_add_sve_properties(obj);
+    aarch64_add_pauth_properties(obj);
+    arm_add_cpu_props(obj);
+
+    arm_realize_model_chain(obj, model, &error_abort);
+}
+
+void arm_register_named_cpu_models(void)
+{
+    size_t i;
+    for (i = 0; i < ARRAY_SIZE(arm_cpu_models); i++) {
+        arm_named_cpu_infos[i].name = arm_cpu_models[i].name;
+        arm_named_cpu_infos[i].initfn = arm_named_cpu_initfn;
+        arm_cpu_register(&arm_named_cpu_infos[i]);
+    }
+}
+
+type_init(arm_register_named_cpu_models)
