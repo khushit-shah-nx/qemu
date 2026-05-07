@@ -11,6 +11,8 @@
 #define ARM_CPU_PROPS_H
 
 #include "cpu-idregs.h"
+#include "cpu.h"
+#include "qemu/typedefs.h"
 
 typedef enum ArmCpuPropType {
     ARM_PROP_STRING,
@@ -36,6 +38,12 @@ typedef struct ArmCpuPropDesc {
             const ArmFracVal *vals;
         } frac;
     } u;
+
+    void (*get)(ARMCPU *cpu, Visitor *v, const char *name, Error **errp);
+    void (*set)(ARMCPU *cpu, Visitor *v, const char *name, Error **errp);
 } ArmCpuPropDesc;
+void arm_add_cpu_props(Object *obj);
+
+const ArmCpuPropDesc *get_arm_cpu_props(void);
 
 #endif
