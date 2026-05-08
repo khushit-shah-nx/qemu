@@ -71,6 +71,7 @@ typedef struct ArmIdReg {
     const char *name;
     struct ArmIdRegField *fields;
     uint32_t fields_count;
+    uint64_t writable_mask;
 } ArmIdReg;
 
 extern ArmIdReg arm_idregs[NUM_ID_IDX];
