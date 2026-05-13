@@ -245,6 +245,18 @@ static int get_host_cpu_reg(int fd, ARMHostCPUFeatures *ahcf,
     uint64_t *reg;
     int ret;
 
+    /*
+     * DCZID_EL0 is not in KVM's sys_reg_descs[], so
+     * KVM_GET_ONE_REG will fail. Read it directly from
+     * hardware since KVM doesn't trap guest reads of it.
+     */
+    if (index == DCZID_EL0_IDX) {
+        uint64_t val;
+        asm volatile("mrs %0, DCZID_EL0" : "=r" (val));
+        ahcf->isar.idregs[index] = val;
+        return 0;
+    }
+
     reg = &ahcf->isar.idregs[index];
     ret = read_sys_reg64(fd, reg,
                          idregs_sysreg_to_kvm_reg(id_register_sysreg[index]));
