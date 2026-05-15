@@ -39,6 +39,11 @@
     { .name = (_name), .type = ARM_MODEL_PROP_##_type, \
       .u.MODEL_PROP_FIELD_##_type = (_value) }
 
+#define MODEL_PROP_COMP(_name, _b, _sub_props) \
+    { .name = (_name), .type = ARM_MODEL_PROP_COMP, \
+      .u.comp.b = (_b), \
+      .u.comp.sub_props = (_sub_props) }
+
 #define MODEL_PROP_END  { .name = NULL }
 
 static const ArmModelPropValue kvm_base_v1_props[] = {
@@ -314,7 +319,7 @@ static const ArmNamedCpuModel arm_cpu_models[] = {
 };
 
 static ARMCPUInfo arm_named_cpu_infos[ARRAY_SIZE(arm_cpu_models)];
-static const ArmNamedCpuModel *arm_find_model(const char *name)
+const ArmNamedCpuModel *arm_find_model(const char *name)
 {
     size_t i;
     for (i = 0; i < ARRAY_SIZE(arm_cpu_models); i++) {
@@ -325,6 +330,64 @@ static const ArmNamedCpuModel *arm_find_model(const char *name)
     return NULL;
 }
 
+static const ArmModelPropValue *find_model_prop_in_chain(const char *model_name,
+                                                         const char *prop_name)
+{
+    const ArmNamedCpuModel *model = arm_find_model(model_name);
+    if (!model) {
+        return NULL;
+    }
+
+    for (const ArmModelPropValue *prop = model->props; prop->name; prop++) {
+        if (g_str_equal(prop->name, prop_name)) {
+            return prop;
+        }
+    }
+
+    if (model->parent) {
+        return find_model_prop_in_chain(model->parent, prop_name);
+    }
+    return NULL;
+}
+
+const ArmModelPropValue *arm_cpu_get_composite_subprop(ARMCPU *cpu,
+                                                       const char *comp)
+{
+    const char *model_name = ARM_CPU_GET_CLASS(cpu)->info->name;
+
+    const ArmModelPropValue *model_prop = find_model_prop_in_chain(model_name, comp);
+    if (!model_prop || model_prop->type != ARM_MODEL_PROP_COMP) {
+        return NULL;
+    }
+
+    return model_prop->u.comp.sub_props;
+}
+
+void arm_apply_model_prop(Object *obj, const ArmModelPropValue *prop, Error **errp)
+{
+    ERRP_GUARD();
+    switch (prop->type) {
+    case ARM_MODEL_PROP_STR:
+        object_property_set_str(obj, prop->name, prop->u.str, errp);
+        break;
+    case ARM_MODEL_PROP_BOOL:
+        object_property_set_bool(obj, prop->name, prop->u.b, errp);
+        break;
+    case ARM_MODEL_PROP_NUM:
+        object_property_set_uint(obj, prop->name, prop->u.num, errp);
+        break;
+    case ARM_MODEL_PROP_COMP:
+        object_property_set_bool(obj, prop->name, prop->u.comp.b, errp);
+        break;
+    default:
+        g_assert_not_reached();
+    }
+    if (*errp) {
+        error_prepend(errp, "property '%s': ", prop->name);
+        return;
+    }
+}
+
 static void arm_apply_model_props(Object *obj, const ArmModelPropValue *props,
                                   Error **errp)
 {
@@ -332,21 +395,8 @@ static void arm_apply_model_props(Object *obj, const ArmModelPropValue *props,
     ERRP_GUARD();
 
     for (pv = props; pv->name; pv++) {
-        switch (pv->type) {
-        case ARM_MODEL_PROP_STR:
-            object_property_set_str(obj, pv->name, pv->u.str, errp);
-            break;
-        case ARM_MODEL_PROP_BOOL:
-            object_property_set_bool(obj, pv->name, pv->u.b, errp);
-            break;
-        case ARM_MODEL_PROP_NUM:
-            object_property_set_uint(obj, pv->name, pv->u.num, errp);
-            break;
-        default:
-            g_assert_not_reached();
-        }
+        arm_apply_model_prop(obj, pv, errp);
         if (*errp) {
-            error_prepend(errp, "property '%s': ", pv->name);
             return;
         }
     }
@@ -413,6 +463,7 @@ static void arm_named_cpu_initfn(Object *obj)
     aarch64_add_sve_properties(obj);
     aarch64_add_pauth_properties(obj);
     arm_add_cpu_props(obj);
+    arm_add_composite_props(obj);
 
     arm_realize_model_chain(obj, model, &error_abort);
 }

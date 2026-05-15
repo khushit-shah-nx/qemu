@@ -9,10 +9,12 @@
 #include "qemu/osdep.h"
 #include "qapi/error.h"
 #include "qapi/visitor.h"
+#include "qemu/typedefs.h"
 #include "qom/object.h"
 #include "cpu.h"
 #include "arm-cpu-props.h"
-
+#include "cpu-idregs.h"
+#include "arm-cpu-models.h"
 
 #define ARM_SINGLE_FIELD_PROP(prop_name, _type, reg, fld) \
     { .name = (prop_name), .type = ARM_PROP_##_type, \
@@ -37,6 +39,17 @@
         .u.frac.vals = valid_vals,                                        \
         .get = _get,                                                      \
         .set = _set }
+
+#define ARM_COMPOSITE_PROP(prop_name, sub_props, _get)                   \
+    { .name = (prop_name), .type = ARM_PROP_COMPOSITE,                   \
+      .u.comp_sub_props = sub_props,                                      \
+      .get = _get }
+
+#define ARM_COMPOSITE_PROP_GS(prop_name, sub_props, _get, _set)          \
+    { .name = (prop_name), .type = ARM_PROP_COMPOSITE,                   \
+      .u.comp_sub_props = sub_props,                                     \
+      .get = _get,                                                       \
+      .set = _set }
 
 const ArmFracVal csv2_frac_vals[] = {
     { "0.0", 0, 0 },
@@ -255,10 +268,20 @@ const ArmCpuPropDesc arm_cpu_props[] = {
     { .name = NULL }
 };
 
+const ArmCpuPropDesc arm_composite_props[] = {
+    { .name = NULL }
+};
+
 static const ArmCpuPropDesc *arm_find_prop(const char *name)
 {
     const ArmCpuPropDesc *p;
     for (p = arm_cpu_props; p->name; p++) {
+        if (g_str_equal(p->name, name)) {
+            return p;
+        }
+    }
+
+    for (p = arm_composite_props; p->name; p++) {
         if (g_str_equal(p->name, name)) {
             return p;
         }
@@ -350,6 +373,9 @@ static void arm_cpu_prop_get(Object *obj, Visitor *v, const char *name,
     case ARM_PROP_FRACTIONAL:
         arm_fractional_get(cpu, p, v, name, errp);
         break;
+    case ARM_PROP_COMPOSITE:
+        /* Composite features must have a custom getter */
+        g_assert_not_reached();
     }
 }
 
@@ -428,6 +454,104 @@ static void arm_fractional_set(ARMCPU *cpu, const ArmCpuPropDesc *p,
     g_free(str);
 }
 
+static void arm_prop_set_default(ARMCPU *cpu, const char *name, Error **errp)
+{
+    const ArmCpuPropDesc *p = arm_find_prop(name);
+
+    if (!p) {
+        /* Sub-property can be a already present cpu property like sve* */
+        if (object_property_find(OBJECT(cpu), name)) {
+            object_property_set_bool(OBJECT(cpu), name, false, errp);
+            return;
+        }
+
+        error_setg(errp, "Property '%s': unknown sub-property", name);
+        return;
+    }
+
+    switch (p->type) {
+    case ARM_PROP_STRING:
+    case ARM_PROP_BOOLEAN:
+    case ARM_PROP_NUMERIC:
+        arm_idreg_field_reset_to_default(cpu, p->u.field);
+        break;
+    case ARM_PROP_FRACTIONAL:
+        arm_idreg_field_reset_to_default(cpu, p->u.frac.base_field);
+        arm_idreg_field_reset_to_default(cpu, p->u.frac.frac_field);
+        break;
+    case ARM_PROP_COMPOSITE:
+        object_property_set_bool(OBJECT(cpu), p->name, false, errp);
+        break;
+    default:
+        g_assert_not_reached();
+    }
+}
+
+static const ArmModelPropValue *
+arm_model_prop_find_by_name(const ArmModelPropValue *props, const char *name)
+{
+    const ArmModelPropValue *pv;
+    for (pv = props; pv->name; pv++) {
+        if (g_str_equal(pv->name, name)) {
+            return pv;
+        }
+    }
+    return NULL;
+}
+
+static void arm_composite_set(ARMCPU *cpu, const ArmCpuPropDesc *p,
+                              Visitor *v, const char *name, Error **errp)
+{
+    bool val;
+    const ArmModelPropValue *model_sub_props;
+    const char **sub_props;
+    ERRP_GUARD();
+
+    model_sub_props = arm_cpu_get_composite_subprop(cpu, name);
+    if (!model_sub_props) {
+        error_setg(errp, "Property '%s': unknown composite feature", name);
+        return;
+    }
+
+    sub_props = p->u.comp_sub_props;
+    if (!visit_type_bool(v, name, &val, errp)) {
+        return;
+    }
+
+    if (val) {
+        for (const char **sub_prop = sub_props; *sub_prop; sub_prop++) {
+            const ArmCpuPropDesc *sub_prop_desc = arm_find_prop(*sub_prop);
+            const ArmModelPropValue *model_sub_prop =
+                    arm_model_prop_find_by_name(model_sub_props, *sub_prop);
+            if (!model_sub_prop) {
+                continue;
+            }
+            if (sub_prop_desc) {
+                assert(sub_prop_desc->type != ARM_PROP_COMPOSITE);
+            }
+
+            arm_apply_model_prop(OBJECT(cpu), model_sub_prop, errp);
+
+            if (*errp) {
+                return;
+            }
+        }
+    } else {
+        /* Disable all sub-properties */
+        for (const char **sub_prop = sub_props; *sub_prop; sub_prop++) {
+            const ArmCpuPropDesc *sub_prop_desc = arm_find_prop(*sub_prop);
+            if (sub_prop_desc) {
+                assert(sub_prop_desc->type != ARM_PROP_COMPOSITE);
+            }
+            arm_prop_set_default(cpu, *sub_prop, errp);
+
+            if (*errp) {
+                return;
+            }
+        }
+    }
+}
+
 static void arm_cpu_prop_set(Object *obj, Visitor *v, const char *name,
                              void *opaque, Error **errp)
 {
@@ -452,6 +576,9 @@ static void arm_cpu_prop_set(Object *obj, Visitor *v, const char *name,
         break;
     case ARM_PROP_FRACTIONAL:
         arm_fractional_set(cpu, p, v, name, errp);
+        break;
+    case ARM_PROP_COMPOSITE:
+        arm_composite_set(cpu, p, v, name, errp);
         break;
     }
 }
@@ -485,6 +612,27 @@ void arm_add_cpu_props(Object *obj)
 const ArmCpuPropDesc *get_arm_cpu_props(void)
 {
     return arm_cpu_props;
+}
+
+void arm_add_composite_props(Object *obj)
+{
+    const ArmCpuPropDesc *p;
+    for (p = arm_composite_props; p->name; p++) {
+        assert(p->type == ARM_PROP_COMPOSITE);
+
+        /* Replace the QEMU bare props if present. */
+        if (object_property_find(obj, p->name)) {
+            object_property_del(obj, p->name);
+        }
+
+        object_property_add(obj, p->name, "bool",
+                            arm_cpu_prop_get, arm_cpu_prop_set, NULL, NULL);
+    }
+}
+
+const ArmCpuPropDesc *get_arm_composite_props(void)
+{
+    return arm_composite_props;
 }
 
 const ArmCpuPropDesc *arm_prop_for_field(ArmFieldIdx field)

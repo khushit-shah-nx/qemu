@@ -19,6 +19,7 @@ typedef enum ArmCpuPropType {
     ARM_PROP_BOOLEAN,
     ARM_PROP_NUMERIC,
     ARM_PROP_FRACTIONAL,
+    ARM_PROP_COMPOSITE
 } ArmCpuPropType;
 
 typedef struct ArmFracVal {
@@ -37,14 +38,18 @@ typedef struct ArmCpuPropDesc {
             ArmFieldIdx frac_field;
             const ArmFracVal *vals;
         } frac;
+        const char **comp_sub_props;
     } u;
 
     void (*get)(ARMCPU *cpu, Visitor *v, const char *name, Error **errp);
     void (*set)(ARMCPU *cpu, Visitor *v, const char *name, Error **errp);
 } ArmCpuPropDesc;
-void arm_add_cpu_props(Object *obj);
 
 const ArmCpuPropDesc *get_arm_cpu_props(void);
+const ArmCpuPropDesc *get_arm_composite_props(void);
+
+void arm_add_cpu_props(Object *obj);
+void arm_add_composite_props(Object *obj);
 const ArmCpuPropDesc *arm_prop_for_field(ArmFieldIdx field);
 
 #endif
