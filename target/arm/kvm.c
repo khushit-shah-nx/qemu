@@ -1225,6 +1225,29 @@ static void kvm_arm_writeback_idregs(ARMCPU *cpu)
             continue;
         }
 
+        /*
+         * Skips fields not to be written back.
+         */
+        for (int j = 0; j < arm_idregs[i].fields_count; j++) {
+            ArmFieldIdx field = arm_idregs[i].fields[j].idx;
+
+            if (arm_field_skip_writeback_always(field)) {
+                diff &= ~arm_get_field_mask(field);
+                writable_mask &= ~arm_get_field_mask(field);
+                continue;
+            }
+
+            if (arm_field_is_writable(field)) {
+                continue;
+            }
+
+            if (arm_field_skip_writeback_if_not_writable(field)) {
+                diff &= ~arm_get_field_mask(field);
+                writable_mask &= ~arm_get_field_mask(field);
+                continue;
+            }
+        }
+
         if (diff & ~writable_mask) {
             warn_report("%s: non-writable bits differ: "
                         "kvm=0x%016" PRIx64

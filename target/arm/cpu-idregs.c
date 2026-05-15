@@ -307,3 +307,50 @@ ret:
 
     return true;
 }
+
+bool arm_field_is_writable(ArmFieldIdx field)
+{
+    uint64_t field_mask = arm_get_field_mask(field);
+
+    return (arm_idregs[ARM_FIELD_REG(field)].writable_mask & field_mask)
+           == field_mask;
+}
+
+bool arm_field_skip_writeback_always(ArmFieldIdx field)
+{
+    /*
+     * GIC is handled gic-version property, and the values are fabricated
+     * by KVM when the device is created. Skip writeback always.
+     *
+     * KVM does not allow writing 0 to COPDBG, this leads to an error
+     * when trying to boot model on hosts that supports Aarch32.
+     * So, skip writeback always for COPDBG for now.
+     */
+    return field == ARM_FIELD_ID_AA64PFR0_GIC
+            || field == ARM_FIELD_ID_PFR1_GIC
+            || field == ARM_FIELD_ID_DFR0_COPDBG;
+}
+
+bool arm_field_skip_writeback_if_not_writable(ArmFieldIdx field)
+{
+    /*
+     * Even for an AArch64 guest, KVM writes ARM_FIELD_ID_DFR0_PMU.
+     * Furthermore, they are not exposed as writable fields on fully
+     * AArch64 hosts. So, we skip writing them back to KVM if the field
+     * is not writable on host.
+     */
+    return field == ARM_FIELD_ID_DFR0_PMU;
+}
+
+uint64_t arm_get_field_mask(ArmFieldIdx field)
+{
+    uint64_t field_mask;
+
+    if (ARM_FIELD_LENGTH(field) == 64) {
+        field_mask = UINT64_MAX;
+    } else {
+        field_mask = ((1ULL << ARM_FIELD_LENGTH(field)) - 1)
+                          << ARM_FIELD_SHIFT(field);
+    }
+    return field_mask;
+}

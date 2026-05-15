@@ -96,4 +96,12 @@ bool arm_idregs_validate_safe_rule(ARMCPU *cpu,
 bool arm_field_check_val_safe(ArmFieldIdx field, uint64_t val,
     const ARMISARegisters *host_isar);
 
+bool arm_field_is_writable(ArmFieldIdx field);
+
+bool arm_field_skip_writeback_always(ArmFieldIdx field);
+
+bool arm_field_skip_writeback_if_not_writable(ArmFieldIdx field);
+
+uint64_t arm_get_field_mask(ArmFieldIdx field);
+
 #endif /* CPU_IDREGS_H */
