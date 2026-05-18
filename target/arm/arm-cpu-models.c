@@ -84,6 +84,12 @@ static const ArmModelPropValue armv8_4_a_v1_props[] = {
     MODEL_PROP_END,
 };
 
+static const ArmModelPropValue neoverse_v1_v1_pauth_props[] = {
+    MODEL_PROP("hw_prop_APA", STR, "pauth2"),
+    MODEL_PROP("hw_prop_GPA", STR, "on"),
+    MODEL_PROP_END,
+};
+
 static const ArmModelPropValue neoverse_v1_v1_props[] = {
     MODEL_PROP("cpu_implementer", NUM, 0x41),
     MODEL_PROP("cpu_variant", NUM, 0x1),
@@ -146,6 +152,7 @@ static const ArmModelPropValue neoverse_v1_v1_props[] = {
     MODEL_PROP("hw_prop_CWG", NUM, 4),
 
     MODEL_PROP("hw_prop_BS", NUM, 0x4),
+    MODEL_PROP_COMP("pauth", true, neoverse_v1_v1_pauth_props),
 
     MODEL_PROP_END,
 };
@@ -196,6 +203,12 @@ static const ArmModelPropValue armv9_0_a_v1_props[] = {
     MODEL_PROP_END,
 };
 
+
+static const ArmModelPropValue neoverse_v2_v1_pauth_props[] = {
+    MODEL_PROP("hw_prop_APA", STR, "fpaccombine"),
+    MODEL_PROP("hw_prop_GPA", STR, "on"),
+    MODEL_PROP_END,
+};
 
 static const ArmModelPropValue neoverse_v2_v1_props[] = {
     MODEL_PROP("cpu_implementer", NUM, 0x41),
@@ -257,6 +270,7 @@ static const ArmModelPropValue neoverse_v2_v1_props[] = {
     MODEL_PROP("hw_prop_CWG", NUM, 4),
 
     MODEL_PROP("hw_prop_BS", NUM, 0x4),
+    MODEL_PROP_COMP("pauth", true, neoverse_v2_v1_pauth_props),
 
     MODEL_PROP_END,
 };

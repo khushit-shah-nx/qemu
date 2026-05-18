@@ -38,6 +38,8 @@
 #include "internals.h"
 #include "cpu-features.h"
 #include "arm-cpu-props.h"
+#include "arm-cpu-models.h"
+
 /* convert between <register>_IDX and SYS_<register> */
 #define DEF(NAME, OP0, OP1, CRN, CRM, OP2)      \
     [NAME##_IDX] = SYS_##NAME,
@@ -553,6 +555,20 @@ void arm_cpu_pauth_finalize(ARMCPU *cpu, Error **errp)
     ARMPauthFeature features = cpu_isar_feature(pauth_feature, cpu);
     ARMISARegisters *isar = &cpu->isar;
     uint64_t isar1, isar2;
+
+    /*
+     * For named CPU models, the model props (and the composite "pauth"
+     * setter) write the authoritative APA/API/APA3/GPA/GPI/GPA3
+     * directly into cpu->isar. Lets not override them.
+     */
+    {
+        ARMCPUClass *acc = ARM_CPU_GET_CLASS(cpu);
+        if (acc->info
+            && arm_find_model(acc->info->name)) {
+            return;
+        }
+    }
+
 
     /*
      * These properties enable or disable Pauth as a whole, or change

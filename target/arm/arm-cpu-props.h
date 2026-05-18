@@ -48,6 +48,8 @@ typedef struct ArmCpuPropDesc {
 const ArmCpuPropDesc *get_arm_cpu_props(void);
 const ArmCpuPropDesc *get_arm_composite_props(void);
 
+const ArmCpuPropDesc *arm_find_prop(const char *name);
+
 void arm_add_cpu_props(Object *obj);
 void arm_add_composite_props(Object *obj);
 const ArmCpuPropDesc *arm_prop_for_field(ArmFieldIdx field);

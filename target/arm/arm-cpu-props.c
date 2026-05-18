@@ -51,6 +51,30 @@
       .get = _get,                                                       \
       .set = _set }
 
+static void arm_composite_set_internal(ARMCPU *cpu,
+                                       const ArmCpuPropDesc *p,
+                                       bool val,
+                                       const char *name,
+                                       Error **errp);
+
+static void pauth_set(ARMCPU *cpu, Visitor *v, const char *name, Error **errp)
+{
+    bool val;
+    ERRP_GUARD();
+
+    if (!visit_type_bool(v, name, &val, errp)) {
+        return;
+    }
+
+    arm_composite_set_internal(cpu, arm_find_prop(name), val, name, errp);
+    if (*errp) {
+        error_prepend(errp, "Property '%s': ", name);
+        return;
+    }
+
+    cpu->prop_pauth = val;
+}
+
 const ArmFracVal csv2_frac_vals[] = {
     { "0.0", 0, 0 },
     { "1.0", 1, 0 },
@@ -268,11 +292,32 @@ const ArmCpuPropDesc arm_cpu_props[] = {
     { .name = NULL }
 };
 
+static const char *pauth_sub_props[] = {
+    "hw_prop_APA", "hw_prop_API", "hw_prop_APA3",
+    "hw_prop_GPA", "hw_prop_GPI", "hw_prop_GPA3",
+    NULL
+};
+
+static void pauth_get(ARMCPU *cpu, Visitor *v, const char *name, Error **errp)
+{
+    uint64_t apa, api, apa3;
+    bool pauth = false;
+
+    arm_idreg_field_read(&cpu->isar, ARM_FIELD_IDX(ID_AA64ISAR1, APA),  &apa);
+    arm_idreg_field_read(&cpu->isar, ARM_FIELD_IDX(ID_AA64ISAR1, API),  &api);
+    arm_idreg_field_read(&cpu->isar, ARM_FIELD_IDX(ID_AA64ISAR2, APA3), &apa3);
+
+    pauth = apa != 0 || api != 0 || apa3 != 0;
+
+    visit_type_bool(v, name, &pauth, errp);
+}
+
 const ArmCpuPropDesc arm_composite_props[] = {
+    ARM_COMPOSITE_PROP_GS("pauth", pauth_sub_props, pauth_get, pauth_set),
     { .name = NULL }
 };
 
-static const ArmCpuPropDesc *arm_find_prop(const char *name)
+const ArmCpuPropDesc *arm_find_prop(const char *name)
 {
     const ArmCpuPropDesc *p;
     for (p = arm_cpu_props; p->name; p++) {
@@ -499,10 +544,12 @@ arm_model_prop_find_by_name(const ArmModelPropValue *props, const char *name)
     return NULL;
 }
 
-static void arm_composite_set(ARMCPU *cpu, const ArmCpuPropDesc *p,
-                              Visitor *v, const char *name, Error **errp)
+static void arm_composite_set_internal(ARMCPU *cpu,
+                                       const ArmCpuPropDesc *p,
+                                       bool val,
+                                       const char *name,
+                                       Error **errp)
 {
-    bool val;
     const ArmModelPropValue *model_sub_props;
     const char **sub_props;
     ERRP_GUARD();
@@ -514,9 +561,6 @@ static void arm_composite_set(ARMCPU *cpu, const ArmCpuPropDesc *p,
     }
 
     sub_props = p->u.comp_sub_props;
-    if (!visit_type_bool(v, name, &val, errp)) {
-        return;
-    }
 
     if (val) {
         for (const char **sub_prop = sub_props; *sub_prop; sub_prop++) {
@@ -549,6 +593,24 @@ static void arm_composite_set(ARMCPU *cpu, const ArmCpuPropDesc *p,
                 return;
             }
         }
+    }
+}
+
+static void arm_composite_set(ARMCPU *cpu, const ArmCpuPropDesc *p,
+                              Visitor *v, const char *name, Error **errp)
+{
+    bool val;
+    ERRP_GUARD();
+
+    if (!visit_type_bool(v, name, &val, errp)) {
+        return;
+    }
+
+    arm_composite_set_internal(cpu, p, val, name, errp);
+
+    if (*errp) {
+        error_prepend(errp, "Property '%s': ", name);
+        return;
     }
 }
 
