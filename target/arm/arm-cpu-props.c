@@ -298,6 +298,20 @@ static const char *pauth_sub_props[] = {
     NULL
 };
 
+static const char *sve_sub_props[] = {
+    "feat_SVE", "hw_prop_SVEVer", "feat_SVE_AES",
+    "feat_SVE_ELTPERM", "feat_SVE_BITPERM",
+    "feat_SVE_BFLOAT16", "feat_SVE_B16B16",
+    "feat_SVE_SHA3", "feat_SVE_SM4", "feat_SVE_I8MM",
+    "feat_SVE_F16MM", "feat_SVE_F32MM", "feat_SVE_F64MM",
+    /* QEMU vector-length toggles */
+    "sve128", "sve256", "sve384", "sve512",
+    "sve640", "sve768", "sve896", "sve1024",
+    "sve1152", "sve1280", "sve1408", "sve1536",
+    "sve1664", "sve1792", "sve1920", "sve2048",
+    NULL
+};
+
 static void pauth_get(ARMCPU *cpu, Visitor *v, const char *name, Error **errp)
 {
     uint64_t apa, api, apa3;
@@ -312,8 +326,19 @@ static void pauth_get(ARMCPU *cpu, Visitor *v, const char *name, Error **errp)
     visit_type_bool(v, name, &pauth, errp);
 }
 
+static void sve_get(ARMCPU *cpu, Visitor *v, const char *name, Error **errp)
+{
+    uint64_t sve;
+    bool sve_enabled = false;
+
+    arm_idreg_field_read(&cpu->isar, ARM_FIELD_IDX(ID_AA64PFR0, SVE), &sve);
+    sve_enabled = sve != 0;
+    visit_type_bool(v, name, &sve_enabled, errp);
+}
+
 const ArmCpuPropDesc arm_composite_props[] = {
     ARM_COMPOSITE_PROP_GS("pauth", pauth_sub_props, pauth_get, pauth_set),
+    ARM_COMPOSITE_PROP("sve", sve_sub_props, sve_get),
     { .name = NULL }
 };
 

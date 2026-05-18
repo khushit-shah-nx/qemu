@@ -90,6 +90,14 @@ static const ArmModelPropValue neoverse_v1_v1_pauth_props[] = {
     MODEL_PROP_END,
 };
 
+static const ArmModelPropValue neoverse_v1_v1_sve_props[] = {
+    MODEL_PROP("feat_SVE", STR, "on"),
+    MODEL_PROP("feat_SVE_BFLOAT16", STR, "on"),
+    MODEL_PROP("feat_SVE_I8MM", STR, "on"),
+    MODEL_PROP("sve128", BOOL, true),
+    MODEL_PROP_END,
+};
+
 static const ArmModelPropValue neoverse_v1_v1_props[] = {
     MODEL_PROP("cpu_implementer", NUM, 0x41),
     MODEL_PROP("cpu_variant", NUM, 0x1),
@@ -153,6 +161,7 @@ static const ArmModelPropValue neoverse_v1_v1_props[] = {
 
     MODEL_PROP("hw_prop_BS", NUM, 0x4),
     MODEL_PROP_COMP("pauth", true, neoverse_v1_v1_pauth_props),
+    MODEL_PROP_COMP("sve", true, neoverse_v1_v1_sve_props),
 
     MODEL_PROP_END,
 };
@@ -207,6 +216,16 @@ static const ArmModelPropValue armv9_0_a_v1_props[] = {
 static const ArmModelPropValue neoverse_v2_v1_pauth_props[] = {
     MODEL_PROP("hw_prop_APA", STR, "fpaccombine"),
     MODEL_PROP("hw_prop_GPA", STR, "on"),
+    MODEL_PROP_END,
+};
+
+static const ArmModelPropValue neoverse_v2_v1_sve_props[] = {
+    MODEL_PROP("feat_SVE", STR, "on"),
+    MODEL_PROP("hw_prop_SVEVer", STR, "sve2"),
+    MODEL_PROP("feat_SVE_BFLOAT16", STR, "on"),
+    MODEL_PROP("feat_SVE_BITPERM", STR, "on"),
+    MODEL_PROP("feat_SVE_I8MM", STR, "on"),
+    MODEL_PROP("sve128", BOOL, true),
     MODEL_PROP_END,
 };
 
@@ -271,10 +290,25 @@ static const ArmModelPropValue neoverse_v2_v1_props[] = {
 
     MODEL_PROP("hw_prop_BS", NUM, 0x4),
     MODEL_PROP_COMP("pauth", true, neoverse_v2_v1_pauth_props),
+    MODEL_PROP_COMP("sve", true, neoverse_v2_v1_sve_props),
 
     MODEL_PROP_END,
 };
 
+static const ArmModelPropValue grace_v1_sve_props[] = {
+    MODEL_PROP("feat_SVE", STR, "on"),
+    MODEL_PROP("hw_prop_SVEVer", STR, "sve2"),
+    MODEL_PROP("feat_SVE_BFLOAT16", STR, "on"),
+    MODEL_PROP("feat_SVE_BITPERM", STR, "on"),
+    MODEL_PROP("feat_SVE_I8MM", STR, "on"),
+    MODEL_PROP("sve128", BOOL, true),
+
+    /* Grace SVE crypto adds */
+    MODEL_PROP("feat_SVE_AES", STR, "pmull128"),
+    MODEL_PROP("feat_SVE_SHA3", STR, "on"),
+    MODEL_PROP("feat_SVE_SM4", STR, "on"),
+    MODEL_PROP_END,
+};
 
 static const ArmModelPropValue grace_v1_props[] = {
     MODEL_PROP("cpu_revision", NUM, 0x0),
@@ -290,6 +324,7 @@ static const ArmModelPropValue grace_v1_props[] = {
     MODEL_PROP("hw_prop_DIC", BOOL, true),
 
     MODEL_PROP("cpu_revidr", NUM, 1),
+    MODEL_PROP_COMP("sve", true, grace_v1_sve_props),
 
     MODEL_PROP_END,
 };
