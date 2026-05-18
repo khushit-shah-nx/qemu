@@ -355,6 +355,29 @@ uint64_t arm_get_field_mask(ArmFieldIdx field)
     return field_mask;
 }
 
+/*
+ * Some fields which may not be writable but can be disabled or set
+ * to host by not passing appropiate vCPU init flags.
+ * These is needed because supported values are derived from scract-vCPU.
+ * Actual vCPU and scratch vCPU might have different init flags.
+ */
+static bool arm_field_supports_off_via_vcpu_flags(ArmFieldIdx field)
+{
+    /* sve and pauth can be disabled by not passing appropiate vCPU init flags */
+    switch (field) {
+    case ARM_FIELD_ID_AA64PFR0_SVE:
+    case ARM_FIELD_ID_AA64ISAR1_APA:
+    case ARM_FIELD_ID_AA64ISAR1_API:
+    case ARM_FIELD_ID_AA64ISAR2_APA3:
+    case ARM_FIELD_ID_AA64ISAR1_GPA:
+    case ARM_FIELD_ID_AA64ISAR2_GPA3:
+    case ARM_FIELD_ID_AA64ISAR1_GPI:
+        return true;
+    default:
+        return false;
+    }
+}
+
 void arm_field_foreach_supported_arch_val(ArmFieldIdx field,
                                           const ARMISARegisters *host_isar,
                                           ArmFieldValVisitor fn, void *opaque)
@@ -371,6 +394,16 @@ void arm_field_foreach_supported_arch_val(ArmFieldIdx field,
         if (name) {
             fn(name, host_val, opaque);
         }
+
+        /* not writable, but can be disabled. */
+        if (arm_field_supports_off_via_vcpu_flags(field) && host_val != 0) {
+            uint64_t off_val = 0;
+            const char *off_name = arm_arch_val_name(field, off_val);
+            if (off_name) {
+                fn(off_name, off_val, opaque);
+            }
+        }
+
         return;
     }
 
