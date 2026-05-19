@@ -111,5 +111,8 @@ void arm_field_foreach_supported_arch_val(ArmFieldIdx field,
            ArmFieldValVisitor fn, void *opaque);
 char *arm_field_supported_numeric_range(ArmFieldIdx field,
            const ARMISARegisters *host_isar);
+void arm_idregs_get_blockers(ARMCPU *cpu,
+                             const ARMISARegisters *host_isar,
+                             strList **blockers);
 
 #endif /* CPU_IDREGS_H */

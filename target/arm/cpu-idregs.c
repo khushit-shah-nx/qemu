@@ -458,3 +458,51 @@ char *arm_field_supported_numeric_range(ArmFieldIdx field,
         return g_strdup_printf("%" PRIu64, host_val);
     }
 }
+
+void arm_idregs_get_blockers(ARMCPU *cpu,
+                             const ARMISARegisters *host_isar,
+                             strList **blockers)
+{
+    for (int i = 0; i < NUM_ID_IDX; i++) {
+        const ArmIdReg *reg = &arm_idregs[i];
+        if (!reg->name) {
+            continue;
+        }
+
+        for (uint32_t j = 0; j < reg->fields_count; j++) {
+            const ArmIdRegField *f = &reg->fields[j];
+            uint64_t model_val, host_val;
+
+            arm_idreg_field_read(&cpu->isar, f->idx, &model_val);
+            arm_idreg_field_read(host_isar, f->idx, &host_val);
+
+            if (!arm_field_is_writable(f->idx)
+                && !arm_field_skip_writeback_always(f->idx)
+                && !arm_field_skip_writeback_if_not_writable(f->idx)
+                && model_val != host_val
+                && !(arm_field_supports_off_via_vcpu_flags(f->idx)
+                     && model_val == 0)) {
+                const ArmCpuPropDesc *prop = arm_prop_for_field(f->idx);
+                if (prop) {
+                    QAPI_LIST_PREPEND(*blockers, g_strdup(prop->name));
+                } else {
+                    QAPI_LIST_PREPEND(*blockers,
+                        g_strdup_printf("idreg_%s_%s", reg->name, f->name));
+                }
+                continue;
+            }
+
+            if (arm_field_is_writable(f->idx)
+                && !arm_field_check_val_safe(f->idx, model_val, host_isar)
+                && !arm_field_skip_writeback_always(f->idx)) {
+                const ArmCpuPropDesc *prop = arm_prop_for_field(f->idx);
+                if (prop) {
+                    QAPI_LIST_PREPEND(*blockers, g_strdup(prop->name));
+                } else {
+                    QAPI_LIST_PREPEND(*blockers,
+                        g_strdup_printf("idreg_%s_%s", reg->name, f->name));
+                }
+            }
+        }
+    }
+}

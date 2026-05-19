@@ -42,6 +42,8 @@ void arm_register_named_cpu_models(void);
 const ArmNamedCpuModel *arm_find_model(const char *name);
 const ArmModelPropValue *arm_cpu_get_composite_subprop(ARMCPU *cpu, const char *comp);
 
+void arm_cpu_class_check_missing_features(ARMCPUClass *acc, strList **blockers);
+
 void arm_apply_model_prop(Object *obj, const ArmModelPropValue *prop, Error **errp);
 
 #endif /* ARM_CPU_MODELS_H */
