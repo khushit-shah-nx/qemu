@@ -206,6 +206,19 @@ void kvm_arm_field_get_supported_values(const ARM64SysRegField *field,
                                         ArmFieldValueSet **value_set);
 
 /**
+ * kvm_arm_idregs_get_blockers:
+ * @cpu: ARMCPU
+ * @host_isar: The host ISAR registers
+ * @blockers: The list of blockers
+ *
+ * Get the list of "blockers" in @cpu's idregs state for the given
+ * @host_isar.
+ */
+void kvm_arm_idregs_get_blockers(ARMCPU *cpu,
+                                 const ARMISARegisters *host_isar,
+                                 strList **blockers);
+
+/**
  * kvm_arm_steal_time_finalize:
  * @cpu: ARMCPU for which to finalize kvm-steal-time
  * @errp: Pointer to Error* for error propagation
