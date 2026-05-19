@@ -131,3 +131,13 @@ void arm_field_get_supported_values(const ARM64SysRegField *field,
 {
     g_assert_not_reached();
 }
+
+bool arm_field_skip_writeback_always(const ARM64SysRegField *field)
+{
+    g_assert_not_reached();
+}
+
+bool arm_field_skip_writeback_if_not_writable(const ARM64SysRegField *field)
+{
+    g_assert_not_reached();
+}

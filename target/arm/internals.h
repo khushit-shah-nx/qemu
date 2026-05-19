@@ -1756,6 +1756,9 @@ void aarch64_add_sve_properties(Object *obj);
 void aarch64_add_sme_properties(Object *obj);
 #ifndef CONFIG_USER_ONLY
 void aarch64_add_idregs_properties(Object *obj);
+void aarch64_idregs_get_blockers(ARMCPU *cpu,
+                                 const ARMISARegisters *host_isar,
+                                 strList **blockers);
 #endif
 
 /* Return true if the gdbstub is presenting an AArch64 CPU */

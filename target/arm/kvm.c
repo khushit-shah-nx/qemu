@@ -1394,7 +1394,7 @@ done:
     (*value_set)->ranges = (ArmFieldRange *)g_array_free(ranges, false);
 }
 
-static bool arm_field_skip_writeback_always(const ARM64SysRegField *field)
+bool arm_field_skip_writeback_always(const ARM64SysRegField *field)
 {
     /*
      * GIC is controlled by the gic-version property and fabricated by KVM
@@ -1412,7 +1412,7 @@ static bool arm_field_skip_writeback_always(const ARM64SysRegField *field)
         || field->index == CLIDR_EL1_IDX;
 }
 
-static bool arm_field_skip_writeback_if_not_writable(const ARM64SysRegField *field)
+bool arm_field_skip_writeback_if_not_writable(const ARM64SysRegField *field)
 {
     /*
      * KVM populates ID_DFR0_EL1.PerfMon even for AArch64-only guests but
