@@ -46,6 +46,50 @@
 
 #define MODEL_PROP_END  { .name = NULL }
 
+/*
+ * Expose a default three-level cache hierarchy.
+ * No justifications on the topology or the values.
+ *
+ * L1: separate-i-d-cache, 4-way, 64B, 256 sets: 64KiB
+ * L2: unified-cache, 8-way, 64B, 2048 sets: 1MiB
+ * L3: unified-cache, 12-way, 64B, 8192 sets: 6MiB
+ *
+ * Louis: 1
+ * Loc: 3
+ * Louu: 1
+ * Icb: unknown (not specified)
+ * Ttypen: 0
+ */
+static const ArmModelPropValue default_expose_cache_props[] = {
+    MODEL_PROP("cache_lvl1_type", STR, "separate-i-d-cache"),
+    MODEL_PROP("cache_lvl1_icache_linesize", NUM, 64),
+    MODEL_PROP("cache_lvl1_icache_associativity", NUM, 4),
+    MODEL_PROP("cache_lvl1_icache_sets", NUM, 256),
+
+    MODEL_PROP("cache_lvl1_dcache_linesize", NUM, 64),
+    MODEL_PROP("cache_lvl1_dcache_associativity", NUM, 4),
+    MODEL_PROP("cache_lvl1_dcache_sets", NUM, 256),
+
+    MODEL_PROP("cache_lvl2_type", STR, "unified-cache"),
+    MODEL_PROP("cache_lvl2_linesize", NUM, 64),
+    MODEL_PROP("cache_lvl2_associativity", NUM, 8),
+    MODEL_PROP("cache_lvl2_sets", NUM, 2048),
+
+    MODEL_PROP("cache_lvl3_type", STR, "unified-cache"),
+    MODEL_PROP("cache_lvl3_linesize", NUM, 64),
+    MODEL_PROP("cache_lvl3_associativity", NUM, 12),
+    MODEL_PROP("cache_lvl3_sets", NUM, 8192),
+
+    /* Only set/way based guest operations will care about this. */
+    MODEL_PROP("cache_louis", NUM, 1),
+    MODEL_PROP("cache_loc", NUM, 3), /* Can we safely set to 1 for performance? */
+    MODEL_PROP("cache_louu", NUM, 1),
+    MODEL_PROP("cache_icb_type", STR, "unknown"),
+    MODEL_PROP("cache_ttypen", NUM, 0),
+
+    MODEL_PROP_END,
+};
+
 static const ArmModelPropValue kvm_base_v1_props[] = {
     MODEL_PROP("el0_mode", STR, "aarch64"),
     MODEL_PROP("el1_mode", STR, "aarch64"),
@@ -56,6 +100,8 @@ static const ArmModelPropValue kvm_base_v1_props[] = {
     MODEL_PROP("feat_NV", STR, "0.0"),
     MODEL_PROP("feat_MTE_FRAC", STR, "async"),
     MODEL_PROP("hw_prop_CCIDX", STR, "32"),
+
+    MODEL_PROP_COMP("expose-cache", true, default_expose_cache_props),
 
     MODEL_PROP_END,
 };
