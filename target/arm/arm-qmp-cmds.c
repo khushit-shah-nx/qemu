@@ -92,7 +92,7 @@ CpuPropInfoList *qmp_query_arm_cpu_props_info(Error **errp)
 
         sv = qlist_new();
         arm_prop_append_supported_values(pdesc,
-                                         kvm_arm_get_host_isar(),
+                                         kvm_arm_get_host_isar(false),
                                          sv);
 
         prop_info->supported_values = QOBJECT(sv);
