@@ -102,7 +102,7 @@ CpuPropertyInfoList *qmp_query_cpu_props_info(Error **errp)
         return NULL;
     }
 
-    host_isar = kvm_arm_get_host_isar();
+    host_isar = kvm_arm_get_host_isar(false);
 
     /*
      * Spin up a scratch "host" vCPU object and walk its QOM properties.

@@ -459,7 +459,12 @@ static void arm_named_cpu_initfn(Object *obj)
         return;
     }
 
-    kvm_arm_set_cpu_features_from_host(cpu);
+    /*
+     * Start with the host view without EL2.
+     * If nested virt is needed user must provide values for all the
+     * blockers.
+     */
+    kvm_arm_set_cpu_features_from_host(cpu, false);
     if (!arm_feature(&cpu->env, ARM_FEATURE_AARCH64)) {
         return;
     }
@@ -481,9 +486,14 @@ void arm_cpu_class_check_missing_features(ARMCPUClass *acc, strList **blockers)
     Object *obj = object_new_with_class(OBJECT_CLASS(acc));
     ARMCPU *cpu = ARM_CPU(obj);
 
+    const ARMISARegisters *host_isar;
+
     if (!kvm_enabled() || !arm_find_model(acc->info->name)) {
         goto out;
     }
+
+    /* Use the host view without EL2 to calculate blockers. */
+    host_isar = kvm_arm_get_host_isar(false);
 
     if (cpu_isar_feature(aa64_sve, cpu)) {
         arm_cpu_sve_finalize(cpu, &err);
@@ -505,7 +515,7 @@ void arm_cpu_class_check_missing_features(ARMCPUClass *acc, strList **blockers)
         }
     }
 
-    aarch64_idregs_get_blockers(cpu, kvm_arm_get_host_isar(), blockers);
+    aarch64_idregs_get_blockers(cpu, host_isar, blockers);
 out:
     object_unref(obj);
 }
