@@ -32,6 +32,8 @@
 #include "qobject/qdict.h"
 #include "qom/qom-qobject.h"
 #include "cpu.h"
+#include "arm-cpu-props.h"
+#include "arm-cpu-models.h"
 
 static GICCapability *gic_cap_new(int version)
 {
@@ -89,6 +91,7 @@ CpuModelExpansionInfo *qmp_query_cpu_model_expansion(CpuModelExpansionType type,
     ObjectClass *oc;
     Object *obj;
     const char *name;
+    bool named_model = (arm_find_model(model->name) != NULL);
     int i;
 
     if (type != CPU_MODEL_EXPANSION_TYPE_FULL) {
@@ -97,6 +100,11 @@ CpuModelExpansionInfo *qmp_query_cpu_model_expansion(CpuModelExpansionType type,
     }
 
     if (!kvm_enabled() && !strcmp(model->name, "host")) {
+        error_setg(errp, "The CPU type '%s' requires KVM", model->name);
+        return NULL;
+    }
+
+    if (!kvm_enabled() && named_model) {
         error_setg(errp, "The CPU type '%s' requires KVM", model->name);
         return NULL;
     }
@@ -113,6 +121,8 @@ CpuModelExpansionInfo *qmp_query_cpu_model_expansion(CpuModelExpansionType type,
 
         if (!strcmp(model->name, "host") || !strcmp(model->name, "max")) {
             /* These are kvmarm's recommended cpu types */
+            supported = true;
+        } else if (named_model) {
             supported = true;
         } else if (current_machine->cpu_type) {
             const char *cpu_type = current_machine->cpu_type;
@@ -148,7 +158,33 @@ CpuModelExpansionInfo *qmp_query_cpu_model_expansion(CpuModelExpansionType type,
         i = 0;
         while ((name = cpu_model_advertised_features[i++]) != NULL) {
             if (qdict_get(qdict_in, name)) {
+                if (named_model && arm_find_prop(name)) {
+                    /*
+                     * For named model prop; the processing is done later.
+                     * for -cpu host this does not double process as the
+                     * arm_cpu_props are distinct from
+                     * cpu_model_advertised_features.
+                     */
+                    continue;
+                }
                 if (!object_property_set(obj, name, visitor, &err)) {
+                    break;
+                }
+            }
+        }
+
+        if (kvm_enabled()) {
+            /* Set properties in order of model->props definition */
+            const QDictEntry *entry;
+            for (entry = qdict_first(qdict_in);
+                 entry; entry = qdict_next(qdict_in, entry)) {
+                const char *nm = qdict_entry_key(entry);
+
+                if (!arm_find_prop(nm)) {
+                    continue;
+                }
+
+                if (!object_property_set(obj, nm, visitor, &err)) {
                     break;
                 }
             }
@@ -180,13 +216,46 @@ CpuModelExpansionInfo *qmp_query_cpu_model_expansion(CpuModelExpansionType type,
     i = 0;
     while ((name = cpu_model_advertised_features[i++]) != NULL) {
         ObjectProperty *prop = object_property_find(obj, name);
-        if (prop) {
+        if (prop && !(named_model && arm_find_prop(name))) {
             QObject *value;
 
             assert(prop->get);
             value = object_property_get_qobject(obj, name, &error_abort);
 
             qdict_put_obj(qdict_out, name, value);
+        }
+    }
+
+    if (kvm_enabled()) {
+        const ArmCpuPropDesc *props = get_arm_cpu_props();
+        for (i = 0; props[i].name; i++) {
+            ObjectProperty *prop = object_property_find(obj, props[i].name);
+
+            if (prop) {
+                QObject *value;
+
+                assert(prop->get);
+                value = object_property_get_qobject(obj, props[i].name,
+                                                    &error_abort);
+                qdict_put_obj(qdict_out, props[i].name, value);
+            }
+        }
+
+        if (named_model) {
+
+            const ArmCpuPropDesc *composite_props = get_arm_composite_props();
+            for (i = 0; composite_props[i].name; i++) {
+                ObjectProperty *prop = object_property_find(obj, composite_props[i].name);
+
+                if (prop) {
+                    QObject *value;
+
+                    assert(prop->get);
+                    value = object_property_get_qobject(obj, composite_props[i].name,
+                                                        &error_abort);
+                    qdict_put_obj(qdict_out, composite_props[i].name, value);
+                }
+            }
         }
     }
 
