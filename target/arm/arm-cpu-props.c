@@ -486,3 +486,17 @@ const ArmCpuPropDesc *get_arm_cpu_props(void)
 {
     return arm_cpu_props;
 }
+
+const ArmCpuPropDesc *arm_prop_for_field(ArmFieldIdx field)
+{
+    for (const ArmCpuPropDesc *p = arm_cpu_props; p->name; p++) {
+        if (p->type != ARM_PROP_FRACTIONAL && p->u.field == field) {
+            return p;
+        } else if (p->type == ARM_PROP_FRACTIONAL &&
+                   (p->u.frac.base_field == field
+                    || p->u.frac.frac_field == field)) {
+            return p;
+        }
+    }
+    return NULL;
+}

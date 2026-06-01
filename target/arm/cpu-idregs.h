@@ -86,4 +86,14 @@ bool arm_arch_val_from_name(ArmFieldIdx field, const char *name,
 bool arm_field_is_idreg_any(ArmFieldIdx field);
 void arm_idreg_field_reset_to_default(ARMCPU *cpu, ArmFieldIdx field);
 void arm_idregs_reset_to_defaults(ARMCPU *cpu);
+
+/*
+ * Validate the ID registers values against safe values tags with host vals
+ */
+bool arm_idregs_validate_safe_rule(ARMCPU *cpu,
+    const ARMISARegisters *host_isar,
+    Error **errp);
+bool arm_field_check_val_safe(ArmFieldIdx field, uint64_t val,
+    const ARMISARegisters *host_isar);
+
 #endif /* CPU_IDREGS_H */

@@ -12,6 +12,7 @@
 #include "cpu-sysregs.h"
 #include "qemu/error-report.h"
 #include "qapi/error.h"
+#include "arm-cpu-props.h"
 
 /*
  * Generate an array of architecturely defined values for each field
@@ -242,4 +243,67 @@ void arm_idregs_reset_to_defaults(ARMCPU *cpu)
             arm_idreg_field_reset_to_default(cpu, reg->fields[j].idx);
         }
     }
+}
+
+bool arm_field_check_val_safe(ArmFieldIdx field, uint64_t val,
+                              const ARMISARegisters *host_isar)
+{
+    const ArmIdRegField *f = arm_get_field_desc(field);
+    uint64_t host_val;
+
+    arm_idreg_field_read(host_isar, f->idx, &host_val);
+    switch (f->safe_rule) {
+    case IDREG_SAFE_LOWER:
+        return val <= host_val;
+    case IDREG_SAFE_HIGHER:
+        return val >= host_val;
+    case IDREG_SAFE_HIGHER_OR_ZERO:
+        return val >= host_val || val == 0;
+    case IDREG_SAFE_SIGNED_LOWER:
+        return sextract64(val, 0, f->length) <=
+                sextract64(host_val, 0, f->length);
+    case IDREG_SAFE_EXACT:
+        return val == host_val || val == f->default_val;
+    case IDREG_SAFE_ANY:
+        return true;
+    default:
+        return false;
+    }
+    return false;
+}
+
+bool arm_idregs_validate_safe_rule(ARMCPU *cpu,
+                                   const ARMISARegisters *host_isar,
+                                   Error **errp)
+{
+    const ArmIdRegField *err_field = NULL;
+
+    for (int i = 0; i < NUM_ID_IDX; i++) {
+        const ArmIdReg *reg = &arm_idregs[i];
+        if (!reg->name) {
+            continue;
+        }
+
+        for (uint32_t j = 0; j < reg->fields_count; j++) {
+            uint64_t val;
+            const ArmIdRegField *f = &reg->fields[j];
+            arm_idreg_field_read(&cpu->isar, f->idx, &val);
+            if (!arm_field_check_val_safe(f->idx, val, host_isar)) {
+                err_field = f;
+                error_setg(errp, "value %" PRIu64 " is not safe for field"
+                           " %s.%s", val, reg->name, f->name);
+                goto ret;
+            }
+        }
+    }
+ret:
+    if (err_field) {
+        const ArmCpuPropDesc *prop = arm_prop_for_field(err_field->idx);
+        if (prop) {
+            error_prepend(errp, "Property %s: ", prop->name);
+        }
+        return false;
+    }
+
+    return true;
 }

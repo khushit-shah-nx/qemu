@@ -2118,6 +2118,7 @@ int kvm_arch_init_vcpu(CPUState *cs)
     ARMCPU *cpu = ARM_CPU(cs);
     CPUARMState *env = &cpu->env;
     uint64_t psciver;
+    Error *err = NULL;
 
     if (cpu->kvm_target == QEMU_KVM_ARM_TARGET_NONE) {
         error_report("KVM is not supported for this guest CPU type");
@@ -2210,6 +2211,12 @@ int kvm_arch_init_vcpu(CPUState *cs)
     ret = kvm_arm_init_cpreg_list(cpu);
     if (ret) {
         return ret;
+    }
+
+    /* validate the cpu->isar.idregs[] against the host's isar.idregs[]*/
+    if (!arm_idregs_validate_safe_rule(cpu, &arm_host_cpu_features.isar, &err)) {
+        error_report_err(err);
+        return -EINVAL;
     }
 
     /* Apply named-model ID register overrides on top of KVM's defaults. */
