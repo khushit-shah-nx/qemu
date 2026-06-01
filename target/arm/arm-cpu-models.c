@@ -14,7 +14,9 @@
  *     arm-v8_4-a-v1                ARMv8.4-A architectural mandate
  *       neoverse-v1-v1             Neoverse V1 (TRM 102649)
  *         graviton3-v1             AWS Graviton3
- *
+ *       arm-v9_0-a-v1              ARMv9.0-A architectural deltas
+ *         neoverse-v2-v1           Neoverse V2 (TRM 102375)
+ *           grace-v1               NVIDIA Grace
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
@@ -160,6 +162,119 @@ static const ArmModelPropValue graviton3_v1_props[] = {
     MODEL_PROP_END,
 };
 
+static const ArmModelPropValue armv9_0_a_v1_props[] = {
+    MODEL_PROP("feat_BT", STR, "on"),
+    MODEL_PROP("feat_CSV2", STR, "1.0"),
+    MODEL_PROP("feat_CSV3", STR, "on"),
+    MODEL_PROP("feat_DPB", STR, "dpb2"),
+    MODEL_PROP("feat_E0PD", STR, "on"),
+    MODEL_PROP("feat_SB", STR, "on"),
+    MODEL_PROP("feat_SPECRES", STR, "on"),
+    MODEL_PROP("feat_SSBS", STR, "ssbs2"),
+
+    MODEL_PROP("feat_DoubleLock", STR, "off"),
+    MODEL_PROP("feat_FP", STR, "on"),
+    MODEL_PROP("feat_AdvSIMD", STR, "on"),
+    MODEL_PROP("feat_TS", STR, "flagm2"),
+    MODEL_PROP("feat_FRINTTS", STR, "on"),
+    MODEL_PROP("feat_RDM", STR, "on"),
+    MODEL_PROP("feat_DP", STR, "on"),
+    MODEL_PROP("feat_FHM", STR, "on"),
+    MODEL_PROP("feat_FCMA", STR, "on"),
+    MODEL_PROP("feat_JSCVT", STR, "on"),
+
+    MODEL_PROP("feat_SVE", STR, "on"),
+    MODEL_PROP("feat_SEL2", STR, "on"),
+    MODEL_PROP("feat_VH", STR, "on"),
+    MODEL_PROP("feat_XNX", STR, "on"),
+
+    MODEL_PROP_END,
+};
+
+
+static const ArmModelPropValue neoverse_v2_v1_props[] = {
+    MODEL_PROP("cpu_implementer", NUM, 0x41),
+    MODEL_PROP("cpu_variant", NUM, 0x0),
+    MODEL_PROP("cpu_architecture", NUM, 0xF),
+    MODEL_PROP("cpu_partnum", NUM, 0xD4F),
+    MODEL_PROP("cpu_revision", NUM, 0x2),
+
+    MODEL_PROP("hw_prop_BRPS", NUM, 0x5),
+    MODEL_PROP("hw_prop_WRPs", NUM, 0x3),
+    MODEL_PROP("hw_prop_CTX_CMPs", NUM, 0x1),
+    MODEL_PROP("feat_PMU", STR, "v3p5"),
+
+    MODEL_PROP("feat_TLB", STR, "range"),
+
+    MODEL_PROP("feat_BF16", STR, "on"),
+    MODEL_PROP("feat_DGH", STR, "on"),
+    MODEL_PROP("feat_I8MM", STR, "on"),
+
+    MODEL_PROP("feat_FP", STR, "fp16"),
+    MODEL_PROP("feat_AdvSIMD", STR, "fp16"),
+    MODEL_PROP("feat_RAS", STR, "1.1_base"),
+
+    /*
+     * V2 silicon may report CSV2=2 (FEAT_CSV2_2) per TRM page 392, but
+     * KVM clamps the guest-visible limit to 1.
+     */
+    MODEL_PROP("feat_CSV2", STR, "1.0"),
+
+    MODEL_PROP("hw_prop_PARANGE", STR, "48"),
+    MODEL_PROP("hw_prop_ASIDBITS", STR, "16"),
+    MODEL_PROP("feat_BIGEND", STR, "on"),
+    MODEL_PROP("feat_SNSMEM", STR, "on"),
+    MODEL_PROP("hw_prop_TGRAN16", STR, "on"),
+    MODEL_PROP("hw_prop_TGRAN64", STR, "on"),
+    MODEL_PROP("hw_prop_TGRAN4", STR, "on"),
+    MODEL_PROP("hw_prop_TGRAN16_2", STR, "on"),
+    MODEL_PROP("hw_prop_TGRAN64_2", STR, "on"),
+    MODEL_PROP("hw_prop_TGRAN4_2", STR, "on"),
+
+    MODEL_PROP("feat_HAFDBS", STR, "dbm"),
+    MODEL_PROP("hw_prop_VMIDBITS", STR, "16"),
+    MODEL_PROP("feat_HPDS", STR, "hpds2"),
+    MODEL_PROP("feat_PAN", STR, "pan3"),
+    MODEL_PROP("feat_ECBHB", STR, "off"),
+    MODEL_PROP("feat_SpecSEI", STR, "off"),
+
+    MODEL_PROP("hw_prop_FWB", STR, "on"),
+    MODEL_PROP("hw_prop_ST", STR, "48_47"),
+    MODEL_PROP("feat_TTL", STR, "on"),
+    MODEL_PROP("feat_BBM", STR, "2"),
+    MODEL_PROP("feat_EVT", STR, "ttlbxs"),
+    MODEL_PROP("feat_E2H0", STR, "on"),
+
+    MODEL_PROP("hw_prop_IMInline", NUM, 4),
+    MODEL_PROP("hw_prop_L1IP", STR, "pipt"),
+    MODEL_PROP("hw_prop_DMInline", NUM, 4),
+    MODEL_PROP("hw_prop_ERG", NUM, 4),
+    MODEL_PROP("hw_prop_CWG", NUM, 4),
+
+    MODEL_PROP("hw_prop_BS", NUM, 0x4),
+
+    MODEL_PROP_END,
+};
+
+
+static const ArmModelPropValue grace_v1_props[] = {
+    MODEL_PROP("cpu_revision", NUM, 0x0),
+
+    MODEL_PROP("feat_AES", STR, "pmull"),
+    MODEL_PROP("feat_SHA1", STR, "on"),
+    MODEL_PROP("feat_SHA2", STR, "sha512"),
+    MODEL_PROP("feat_SHA3", STR, "on"),
+    MODEL_PROP("feat_SM3", STR, "on"),
+    MODEL_PROP("feat_SM4", STR, "on"),
+
+    MODEL_PROP("hw_prop_IDC", BOOL, true),
+    MODEL_PROP("hw_prop_DIC", BOOL, true),
+
+    MODEL_PROP("cpu_revidr", NUM, 1),
+
+    MODEL_PROP_END,
+};
+
 static const ArmNamedCpuModel arm_cpu_models[] = {
     {
         .name   = "kvm-base-v1",
@@ -180,6 +295,21 @@ static const ArmNamedCpuModel arm_cpu_models[] = {
         .name   = "graviton3-v1",
         .parent = "neoverse-v1-v1",
         .props  = graviton3_v1_props,
+    },
+    {
+        .name   = "arm-v9_0-a-v1",
+        .parent = "arm-v8_4-a-v1",
+        .props  = armv9_0_a_v1_props,
+    },
+    {
+        .name   = "neoverse-v2-v1",
+        .parent = "arm-v9_0-a-v1",
+        .props  = neoverse_v2_v1_props,
+    },
+    {
+        .name   = "grace-v1",
+        .parent = "neoverse-v2-v1",
+        .props  = grace_v1_props,
     },
 };
 
