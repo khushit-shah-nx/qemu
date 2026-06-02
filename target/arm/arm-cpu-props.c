@@ -54,12 +54,13 @@
       .get = _get,                                                       \
       .set = _set }
 
-#define ARM_CUSTOM_PROP(prop_name, _custom_type, _get, _set, _reset)     \
+#define ARM_CUSTOM_PROP(prop_name, _custom_type, _get, _set, _reset, _gsv) \
     { .name = (prop_name), .type = ARM_PROP_CUSTOM,                      \
       .u.custom_type = (_custom_type),                                   \
       .get = _get,                                                       \
       .set = _set,                                                       \
-      .reset = _reset }
+      .reset = _reset,                                                   \
+      .get_supported_values = _gsv }
 
 static void arm_composite_set_internal(ARMCPU *cpu,
                                        const ArmCpuPropDesc *p,
@@ -123,6 +124,44 @@ static void ccsidr_sets_set(ARMCPU *cpu, int level, bool is_icache,
     *r = FIELD_DP64(*r, CCSIDR_EL1, NUMSETS, val - 1);
 }
 
+static uint64_t ccsidr_sets_get_max(const ARMISARegisters *host_isar)
+{
+    return 1ULL << R_CCSIDR_EL1_NUMSETS_LENGTH;
+}
+
+static uint64_t ccsidr_associativity_get_max(const ARMISARegisters *host_isar)
+{
+    return 1ULL << R_CCSIDR_EL1_ASSOCIATIVITY_LENGTH;
+}
+
+static uint64_t ccsidr_linesize_get_max(const ARMISARegisters *host_isar)
+{
+    return 1ULL << (((1U << R_CCSIDR_EL1_LINESIZE_LENGTH) - 1) + 4); /* 2048 bytes */
+}
+
+static uint64_t ccsidr_linesize_get_min(const ARMISARegisters *host_isar)
+{
+    uint64_t host_IMinLine;
+    uint64_t host_DMinLine;
+
+    arm_idreg_field_read(host_isar, ARM_FIELD_CTR_EL0_IMINLINE, &host_IMinLine);
+    arm_idreg_field_read(host_isar, ARM_FIELD_CTR_EL0_DMINLINE, &host_DMinLine);
+
+    /*
+     * ccsidr_linesize_{get,set} are in unit of bytes.
+     * CTR_EL0.{IminLine,DminLine} is represented as log2(bytes / 4)
+     */
+    return 1ULL << (MAX(host_IMinLine, host_DMinLine) + 2);
+}
+
+static void ccsidr_sets_get_supported_values(const ArmCpuPropDesc *prop,
+                                             const ARMISARegisters *host_isar,
+                                             QList *out)
+{
+    qlist_append_str(out, g_strdup_printf("0-%" PRIu64,
+                                                        ccsidr_sets_get_max(host_isar)));
+}
+
 static void ccsidr_associativity_get(ARMCPU *cpu, int level, bool is_icache,
                                      Visitor *v, const char *name,
                                      Error **errp)
@@ -150,6 +189,14 @@ static void ccsidr_associativity_set(ARMCPU *cpu, int level, bool is_icache,
     *r = FIELD_DP64(*r, CCSIDR_EL1, ASSOCIATIVITY, val - 1);
 }
 
+static void ccsidr_associativity_get_supported_values(const ArmCpuPropDesc *prop,
+                                                      const ARMISARegisters *host_isar,
+                                                      QList *out)
+{
+    qlist_append_str(out, g_strdup_printf("0-%" PRIu64,
+        ccsidr_associativity_get_max(host_isar)));
+}
+
 static void ccsidr_linesize_get(ARMCPU *cpu, int level, bool is_icache,
                                 Visitor *v, const char *name, Error **errp)
 {
@@ -173,6 +220,15 @@ static void ccsidr_linesize_set(ARMCPU *cpu, int level, bool is_icache,
     enc = ctz64(val) - 4;
     r = &cpu->ccsidr[CACHE_BANK(level, is_icache)];
     *r = FIELD_DP64(*r, CCSIDR_EL1, LINESIZE, enc);
+}
+
+static void ccsidr_linesize_get_supported_values(const ArmCpuPropDesc *prop,
+                                                  const ARMISARegisters *host_isar,
+                                                  QList *out)
+{
+    qlist_append_str(out, g_strdup_printf("%" PRIu64 "-%" PRIu64,
+                                        ccsidr_linesize_get_min(host_isar),
+                                        ccsidr_linesize_get_max(host_isar)));
 }
 
 static void ccsidr_sets_reset(ARMCPU *cpu, int level, bool is_icache)
@@ -206,7 +262,14 @@ static void ccsidr_linesize_reset(ARMCPU *cpu, int level, bool is_icache)
     static void cache_##NAME##_##FIELD##_reset(ARMCPU *cpu,                 \
                                                const char *name,            \
                                                Error **errp)                \
-    { ccsidr_##FIELD##_reset(cpu, (LVL), (IC)); }
+    { ccsidr_##FIELD##_reset(cpu, (LVL), (IC)); }                           \
+    static void cache_##NAME##_##FIELD##_get_supported_values(              \
+        const ArmCpuPropDesc *prop,                                         \
+        const ARMISARegisters *host_isar,                                   \
+        QList *out)                                                         \
+    {                                                                       \
+        ccsidr_##FIELD##_get_supported_values(prop, host_isar, out);        \
+    }
 
 #define CACHE_PROP_FNS_ALL(NAME, LVL, IC) \
     CACHE_PROP_FNS(NAME, LVL, IC, sets)   \
@@ -439,53 +502,65 @@ const ArmCpuPropDesc arm_cpu_props[] = {
     ARM_CUSTOM_PROP("cache_lvl1_icache_sets", "number",
                     cache_lvl1_icache_sets_get,
                     cache_lvl1_icache_sets_set,
-                    cache_lvl1_icache_sets_reset),
+                    cache_lvl1_icache_sets_reset,
+                    cache_lvl1_icache_sets_get_supported_values),
     ARM_CUSTOM_PROP("cache_lvl1_dcache_sets", "number",
                     cache_lvl1_dcache_sets_get,
                     cache_lvl1_dcache_sets_set,
-                    cache_lvl1_dcache_sets_reset),
+                    cache_lvl1_dcache_sets_reset,
+                    cache_lvl1_dcache_sets_get_supported_values),
     ARM_CUSTOM_PROP("cache_lvl2_sets", "number",
                     cache_lvl2_sets_get,
                     cache_lvl2_sets_set,
-                    cache_lvl2_sets_reset),
+                    cache_lvl2_sets_reset,
+                    cache_lvl2_sets_get_supported_values),
     ARM_CUSTOM_PROP("cache_lvl3_sets", "number",
                     cache_lvl3_sets_get,
                     cache_lvl3_sets_set,
-                    cache_lvl3_sets_reset),
+                    cache_lvl3_sets_reset,
+                    cache_lvl3_sets_get_supported_values),
 
     ARM_CUSTOM_PROP("cache_lvl1_icache_associativity", "number",
                     cache_lvl1_icache_associativity_get,
                     cache_lvl1_icache_associativity_set,
-                    cache_lvl1_icache_associativity_reset),
+                    cache_lvl1_icache_associativity_reset,
+                    cache_lvl1_icache_associativity_get_supported_values),
     ARM_CUSTOM_PROP("cache_lvl1_dcache_associativity", "number",
                     cache_lvl1_dcache_associativity_get,
                     cache_lvl1_dcache_associativity_set,
-                    cache_lvl1_dcache_associativity_reset),
+                    cache_lvl1_dcache_associativity_reset,
+                    cache_lvl1_dcache_associativity_get_supported_values),
     ARM_CUSTOM_PROP("cache_lvl2_associativity", "number",
                     cache_lvl2_associativity_get,
                     cache_lvl2_associativity_set,
-                    cache_lvl2_associativity_reset),
+                    cache_lvl2_associativity_reset,
+                    cache_lvl2_associativity_get_supported_values),
     ARM_CUSTOM_PROP("cache_lvl3_associativity", "number",
                     cache_lvl3_associativity_get,
                     cache_lvl3_associativity_set,
-                    cache_lvl3_associativity_reset),
+                    cache_lvl3_associativity_reset,
+                    cache_lvl3_associativity_get_supported_values),
 
     ARM_CUSTOM_PROP("cache_lvl1_icache_linesize", "number",
                     cache_lvl1_icache_linesize_get,
                     cache_lvl1_icache_linesize_set,
-                    cache_lvl1_icache_linesize_reset),
+                    cache_lvl1_icache_linesize_reset,
+                    cache_lvl1_icache_linesize_get_supported_values),
     ARM_CUSTOM_PROP("cache_lvl1_dcache_linesize", "number",
                     cache_lvl1_dcache_linesize_get,
                     cache_lvl1_dcache_linesize_set,
-                    cache_lvl1_dcache_linesize_reset),
+                    cache_lvl1_dcache_linesize_reset,
+                    cache_lvl1_dcache_linesize_get_supported_values),
     ARM_CUSTOM_PROP("cache_lvl2_linesize", "number",
                     cache_lvl2_linesize_get,
                     cache_lvl2_linesize_set,
-                    cache_lvl2_linesize_reset),
+                    cache_lvl2_linesize_reset,
+                    cache_lvl2_linesize_get_supported_values),
     ARM_CUSTOM_PROP("cache_lvl3_linesize", "number",
                     cache_lvl3_linesize_get,
                     cache_lvl3_linesize_set,
-                    cache_lvl3_linesize_reset),
+                    cache_lvl3_linesize_reset,
+                    cache_lvl3_linesize_get_supported_values),
 
     /* Fractional properties */
     ARM_FRAC_PROP("feat_CSV2", ID_AA64PFR0, CSV2, ID_AA64PFR1, CSV2_FRAC, csv2_frac_vals),
@@ -1011,6 +1086,10 @@ void arm_prop_append_supported_values(const ArmCpuPropDesc *prop,
                                       const ARMISARegisters *host_isar,
                                       QList *out)
 {
+    if (prop->get_supported_values) {
+        prop->get_supported_values(prop, host_isar, out);
+        return;
+    }
     switch (prop->type) {
     case ARM_PROP_STRING:
         arm_field_foreach_supported_arch_val(prop->u.field, host_isar,
@@ -1066,11 +1145,11 @@ void arm_prop_append_supported_values(const ArmCpuPropDesc *prop,
         break;
     }
     case ARM_PROP_COMPOSITE: {
-        /* not supported for composites */
+        /* no defaults for composites */
         break;
     }
     case ARM_PROP_CUSTOM: {
-        /* not supported for custom props */
+        /* no defaults for custom props */
         break;
     }
     default:
@@ -1089,4 +1168,45 @@ const ArmCpuPropDesc *arm_prop_get_composite_of(const ArmCpuPropDesc *prop)
     }
 
     return NULL;
+}
+
+void arm_ccsidr_get_blockers(ARMCPU *cpu,
+                             const ARMISARegisters *host_isar,
+                             strList **blockers)
+{
+    uint64_t max_linesize = ccsidr_linesize_get_max(host_isar);
+    uint64_t min_linesize = ccsidr_linesize_get_min(host_isar);
+
+    if (!cpu->cache_exposed) {
+        return;
+    }
+
+    for (int level = 0; level < 3; level++) {
+        for (int is_icache = 0; is_icache < 2; is_icache++) {
+            uint64_t level_linesize;
+            char *linesize_props;
+            uint64_t ccsidr = cpu->ccsidr[CACHE_BANK(level, is_icache)];
+
+            if (ccsidr == 0) {
+                continue;
+            }
+
+            if (level == 0) {
+                linesize_props = g_strdup_printf("cache_lvl%d_%s_linesize",
+                    level + 1, is_icache ? "icache" : "dcache");
+            } else {
+                linesize_props = g_strdup_printf("cache_lvl%d_linesize",
+                    level + 1);
+            }
+
+            level_linesize = object_property_get_int(OBJECT(cpu),
+                           linesize_props, NULL);
+
+            if (level_linesize > max_linesize || level_linesize < min_linesize) {
+                QAPI_LIST_PREPEND(*blockers, linesize_props);
+            } else {
+                g_free(linesize_props);
+            }
+        }
+    }
 }

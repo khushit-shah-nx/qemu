@@ -47,6 +47,9 @@ typedef struct ArmCpuPropDesc {
     void (*get)(ARMCPU *cpu, Visitor *v, const char *name, Error **errp);
     void (*set)(ARMCPU *cpu, Visitor *v, const char *name, Error **errp);
     void (*reset)(ARMCPU *cpu, const char *name, Error **errp);
+    void (*get_supported_values)(const struct ArmCpuPropDesc *prop,
+                                 const ARMISARegisters *host_isar,
+                                 QList *out);
 } ArmCpuPropDesc;
 
 const ArmCpuPropDesc *get_arm_cpu_props(void);
@@ -61,5 +64,7 @@ const ArmCpuPropDesc *arm_prop_for_field(ArmFieldIdx field);
 void arm_prop_append_supported_values(const ArmCpuPropDesc *prop,
                                       const ARMISARegisters *host_isar,
                                       QList *out);
+void arm_ccsidr_get_blockers(ARMCPU *cpu, const ARMISARegisters *host_isar,
+                             strList **blockers);
 
 #endif

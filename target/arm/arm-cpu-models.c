@@ -568,10 +568,13 @@ void arm_cpu_class_check_missing_features(ARMCPUClass *acc, strList **blockers)
     Error *err = NULL;
     Object *obj = object_new_with_class(OBJECT_CLASS(acc));
     ARMCPU *cpu = ARM_CPU(obj);
+    const ARMISARegisters *host_isar;
 
     if (!kvm_enabled() || !arm_find_model(acc->info->name)) {
         goto out;
     }
+
+    host_isar = kvm_arm_get_host_isar();
 
     if (cpu_isar_feature(aa64_sve, cpu)) {
         arm_cpu_sve_finalize(cpu, &err);
@@ -592,7 +595,8 @@ void arm_cpu_class_check_missing_features(ARMCPUClass *acc, strList **blockers)
         }
     }
 
-    arm_idregs_get_blockers(cpu, kvm_arm_get_host_isar(), blockers);
+    arm_idregs_get_blockers(cpu, host_isar, blockers);
+    arm_ccsidr_get_blockers(cpu, host_isar, blockers);
 out:
     object_unref(obj);
 }
