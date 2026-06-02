@@ -18,6 +18,7 @@ typedef enum ArmIdRegSafeRule {
 
 #define DCZID_EL0_EL1_IDX         DCZID_EL0_IDX
 #define CTR_EL0_EL1_IDX           CTR_EL0_IDX
+#define CLIDR_EL1_EL1_IDX         CLIDR_EL1_IDX
 
 /* ArmFieldIdx: per-field enum generated from cpu-idregs.h.inc */
 #define IDREG_START(reg)

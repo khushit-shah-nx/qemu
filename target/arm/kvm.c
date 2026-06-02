@@ -1197,6 +1197,48 @@ static uint64_t *kvm_arm_find_cpreg_ptr(ARMCPU *cpu, uint64_t regidx)
     return &cpu->cpreg_values[res - cpu->cpreg_indexes];
 }
 
+#define CSSELR_MAX 14
+
+/*
+ * Push the model-configured CCSIDR_EL1 values stored in cpu->ccsidr[] into
+ * the cpreg list, so the subsequent write_list_to_kvmstate() pass actually
+ * issues KVM_SET_ONE_REG for the matching KVM_REG_ARM_DEMUX_ID_CCSIDR
+ * registers.
+ */
+static void kvm_arm_writeback_ccsidr(ARMCPU *cpu)
+{
+    if (!cpu->cache_exposed) {
+        return;
+    }
+
+    QEMU_BUILD_BUG_ON(ARRAY_SIZE(cpu->ccsidr) < CSSELR_MAX);
+
+    for (uint32_t csselr = 0; csselr < CSSELR_MAX; csselr++) {
+        uint64_t regidx = KVM_REG_ARM64
+                        | KVM_REG_SIZE_U32
+                        | KVM_REG_ARM_DEMUX
+                        | KVM_REG_ARM_DEMUX_ID_CCSIDR
+                        | csselr;
+        uint64_t *cpreg = kvm_arm_find_cpreg_ptr(cpu, regidx);
+
+        if (cpu->ccsidr[csselr] == 0) {
+            continue;
+        }
+
+        if (!cpreg) {
+            /* This kernel doesn't expose this CSSELR slot; skip. */
+            error_report("KVM does not expose CSSELR slot %d", csselr);
+            continue;
+        }
+
+        /*
+         * cpu->ccsidr[] is u64. The DEMUX ABI only takes the low 32 bits,
+         * matching the legacy CCSIDR encoding, which KVM enforces.
+         */
+        *cpreg = (uint32_t)cpu->ccsidr[csselr];
+    }
+}
+
 static void kvm_arm_writeback_idregs(ARMCPU *cpu)
 {
     for (int i = 0; i < NUM_ID_IDX; i++) {
@@ -1204,6 +1246,14 @@ static void kvm_arm_writeback_idregs(ARMCPU *cpu)
         uint64_t *cpreg = kvm_arm_find_cpreg_ptr(cpu, kvm_reg);
         const char *name = arm_idregs[i].name;
         uint64_t writable_mask, previous, desired, diff;
+
+        if (i == CLIDR_EL1_IDX && !cpu->cache_exposed) {
+            /*
+             * CLIDR is not exposed to KVM when cache_exposed is false.
+             * Continue with the whatever view KVM provides.
+             */
+            continue;
+        }
 
         if (!cpreg) {
             warn_report("KVM does not expose ID register slot %d "
@@ -1269,6 +1319,10 @@ static void kvm_arm_writeback_idregs(ARMCPU *cpu)
                      (desired & writable_mask);
             trace_kvm_arm_writeback_idreg(name, previous, *cpreg);
         }
+    }
+
+    if (cpu->cache_exposed) {
+        kvm_arm_writeback_ccsidr(cpu);
     }
 }
 

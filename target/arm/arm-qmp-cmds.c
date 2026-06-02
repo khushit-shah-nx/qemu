@@ -87,6 +87,7 @@ CpuPropInfoList *qmp_query_arm_cpu_props_info(Error **errp)
                                    pdesc->type == ARM_PROP_BOOLEAN ? "boolean" :
                                    pdesc->type == ARM_PROP_NUMERIC ? "number" :
                                    pdesc->type == ARM_PROP_FRACTIONAL ? "string" :
+                                   pdesc->type == ARM_PROP_CUSTOM ? pdesc->u.custom_type :
                                    "unknown");
 
         sv = qlist_new();

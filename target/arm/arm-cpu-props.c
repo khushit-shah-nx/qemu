@@ -12,6 +12,7 @@
 #include "qemu/typedefs.h"
 #include "qom/object.h"
 #include "cpu.h"
+#include "cpu-features.h"
 #include "arm-cpu-props.h"
 #include "cpu-idregs.h"
 #include "arm-cpu-models.h"
@@ -53,6 +54,13 @@
       .get = _get,                                                       \
       .set = _set }
 
+#define ARM_CUSTOM_PROP(prop_name, _custom_type, _get, _set, _reset)     \
+    { .name = (prop_name), .type = ARM_PROP_CUSTOM,                      \
+      .u.custom_type = (_custom_type),                                   \
+      .get = _get,                                                       \
+      .set = _set,                                                       \
+      .reset = _reset }
+
 static void arm_composite_set_internal(ARMCPU *cpu,
                                        const ArmCpuPropDesc *p,
                                        bool val,
@@ -76,6 +84,139 @@ static void pauth_set(ARMCPU *cpu, Visitor *v, const char *name, Error **errp)
 
     cpu->prop_pauth = val;
 }
+
+/*
+ * Bank index in cpu->ccsidr[]: (level - 1) * 2 | InD.
+ */
+#define CACHE_BANK(level, is_icache) (((level) - 1) * 2 | !!(is_icache))
+
+/*
+ * CCSIDR_EL1 field accessors. The legacy and CCIDX encodings live at
+ * different bit positions; KVM forces legacy encodings, so use that.
+ */
+static void ccsidr_sets_get(ARMCPU *cpu, int level, bool is_icache,
+                            Visitor *v, const char *name, Error **errp)
+{
+    uint64_t r = cpu->ccsidr[CACHE_BANK(level, is_icache)];
+    uint64_t val = FIELD_EX64(r, CCSIDR_EL1, NUMSETS) + 1;
+
+    if (val == 1) {
+        val = 0;
+    }
+
+    visit_type_uint64(v, name, &val, errp);
+}
+
+static void ccsidr_sets_set(ARMCPU *cpu, int level, bool is_icache,
+                            Visitor *v, const char *name, Error **errp)
+{
+    uint64_t val;
+    uint64_t *r;
+
+    if (!visit_type_uint64(v, name, &val, errp)) {
+        return;
+    }
+    r = &cpu->ccsidr[CACHE_BANK(level, is_icache)];
+
+    assert(val > 0);
+
+    *r = FIELD_DP64(*r, CCSIDR_EL1, NUMSETS, val - 1);
+}
+
+static void ccsidr_associativity_get(ARMCPU *cpu, int level, bool is_icache,
+                                     Visitor *v, const char *name,
+                                     Error **errp)
+{
+    uint64_t r = cpu->ccsidr[CACHE_BANK(level, is_icache)];
+    uint64_t val = FIELD_EX64(r, CCSIDR_EL1, ASSOCIATIVITY) + 1;
+
+    visit_type_uint64(v, name, &val, errp);
+}
+
+static void ccsidr_associativity_set(ARMCPU *cpu, int level, bool is_icache,
+                                     Visitor *v, const char *name,
+                                     Error **errp)
+{
+    uint64_t val;
+    uint64_t *r;
+
+    if (!visit_type_uint64(v, name, &val, errp)) {
+        return;
+    }
+    r = &cpu->ccsidr[CACHE_BANK(level, is_icache)];
+
+    assert(val > 0);
+
+    *r = FIELD_DP64(*r, CCSIDR_EL1, ASSOCIATIVITY, val - 1);
+}
+
+static void ccsidr_linesize_get(ARMCPU *cpu, int level, bool is_icache,
+                                Visitor *v, const char *name, Error **errp)
+{
+    uint64_t r = cpu->ccsidr[CACHE_BANK(level, is_icache)];
+    uint64_t enc = FIELD_EX64(r, CCSIDR_EL1, LINESIZE);
+    uint64_t val = 1ULL << (enc + 4);
+    visit_type_uint64(v, name, &val, errp);
+}
+
+static void ccsidr_linesize_set(ARMCPU *cpu, int level, bool is_icache,
+                                Visitor *v, const char *name, Error **errp)
+{
+    uint64_t val;
+    uint64_t enc;
+    uint64_t *r;
+
+    if (!visit_type_uint64(v, name, &val, errp)) {
+        return;
+    }
+    /* Linesize is encoded as log2(bytes) - 4. */
+    enc = ctz64(val) - 4;
+    r = &cpu->ccsidr[CACHE_BANK(level, is_icache)];
+    *r = FIELD_DP64(*r, CCSIDR_EL1, LINESIZE, enc);
+}
+
+static void ccsidr_sets_reset(ARMCPU *cpu, int level, bool is_icache)
+{
+    uint64_t *r = &cpu->ccsidr[CACHE_BANK(level, is_icache)];
+    *r = FIELD_DP64(*r, CCSIDR_EL1, NUMSETS, 0);
+}
+
+static void ccsidr_associativity_reset(ARMCPU *cpu, int level, bool is_icache)
+{
+    uint64_t *r = &cpu->ccsidr[CACHE_BANK(level, is_icache)];
+    *r = FIELD_DP64(*r, CCSIDR_EL1, ASSOCIATIVITY, 0);
+}
+
+static void ccsidr_linesize_reset(ARMCPU *cpu, int level, bool is_icache)
+{
+    uint64_t *r = &cpu->ccsidr[CACHE_BANK(level, is_icache)];
+    *r = FIELD_DP64(*r, CCSIDR_EL1, LINESIZE, 0);
+}
+
+/*
+ * Generate the per-prop  ccsidr_*_{get,set,reset}.
+ */
+#define CACHE_PROP_FNS(NAME, LVL, IC, FIELD)                                \
+    static void cache_##NAME##_##FIELD##_get(ARMCPU *cpu, Visitor *v,       \
+                                             const char *name, Error **errp)\
+    { ccsidr_##FIELD##_get(cpu, (LVL), (IC), v, name, errp); }              \
+    static void cache_##NAME##_##FIELD##_set(ARMCPU *cpu, Visitor *v,       \
+                                             const char *name, Error **errp)\
+    { ccsidr_##FIELD##_set(cpu, (LVL), (IC), v, name, errp); }              \
+    static void cache_##NAME##_##FIELD##_reset(ARMCPU *cpu,                 \
+                                               const char *name,            \
+                                               Error **errp)                \
+    { ccsidr_##FIELD##_reset(cpu, (LVL), (IC)); }
+
+#define CACHE_PROP_FNS_ALL(NAME, LVL, IC) \
+    CACHE_PROP_FNS(NAME, LVL, IC, sets)   \
+    CACHE_PROP_FNS(NAME, LVL, IC, associativity) \
+    CACHE_PROP_FNS(NAME, LVL, IC, linesize)
+
+CACHE_PROP_FNS_ALL(lvl1_dcache, 1, false)
+CACHE_PROP_FNS_ALL(lvl1_icache, 1, true)
+CACHE_PROP_FNS_ALL(lvl2,        2, false)
+CACHE_PROP_FNS_ALL(lvl3,        3, false)
 
 const ArmFracVal csv2_frac_vals[] = {
     { "0.0", 0, 0 },
@@ -286,6 +427,66 @@ const ArmCpuPropDesc arm_cpu_props[] = {
     ARM_SINGLE_FIELD_PROP("cpu_revidr", NUMERIC, REVIDR, VAL),
     ARM_SINGLE_FIELD_PROP("cpu_aidr", NUMERIC, AIDR, VAL),
 
+    ARM_SINGLE_FIELD_PROP("cache_lvl1_type", STRING, CLIDR_EL1, CTYPE1),
+    ARM_SINGLE_FIELD_PROP("cache_lvl2_type", STRING, CLIDR_EL1, CTYPE2),
+    ARM_SINGLE_FIELD_PROP("cache_lvl3_type", STRING, CLIDR_EL1, CTYPE3),
+    ARM_SINGLE_FIELD_PROP("cache_louis", NUMERIC, CLIDR_EL1, LOUIS),
+    ARM_SINGLE_FIELD_PROP("cache_loc", NUMERIC, CLIDR_EL1, LOC),
+    ARM_SINGLE_FIELD_PROP("cache_louu", NUMERIC, CLIDR_EL1, LOUU),
+    ARM_SINGLE_FIELD_PROP("cache_icb_type", STRING, CLIDR_EL1, ICB),
+    ARM_SINGLE_FIELD_PROP("cache_ttypen", NUMERIC, CLIDR_EL1, TTYPEN),
+
+    ARM_CUSTOM_PROP("cache_lvl1_icache_sets", "number",
+                    cache_lvl1_icache_sets_get,
+                    cache_lvl1_icache_sets_set,
+                    cache_lvl1_icache_sets_reset),
+    ARM_CUSTOM_PROP("cache_lvl1_dcache_sets", "number",
+                    cache_lvl1_dcache_sets_get,
+                    cache_lvl1_dcache_sets_set,
+                    cache_lvl1_dcache_sets_reset),
+    ARM_CUSTOM_PROP("cache_lvl2_sets", "number",
+                    cache_lvl2_sets_get,
+                    cache_lvl2_sets_set,
+                    cache_lvl2_sets_reset),
+    ARM_CUSTOM_PROP("cache_lvl3_sets", "number",
+                    cache_lvl3_sets_get,
+                    cache_lvl3_sets_set,
+                    cache_lvl3_sets_reset),
+
+    ARM_CUSTOM_PROP("cache_lvl1_icache_associativity", "number",
+                    cache_lvl1_icache_associativity_get,
+                    cache_lvl1_icache_associativity_set,
+                    cache_lvl1_icache_associativity_reset),
+    ARM_CUSTOM_PROP("cache_lvl1_dcache_associativity", "number",
+                    cache_lvl1_dcache_associativity_get,
+                    cache_lvl1_dcache_associativity_set,
+                    cache_lvl1_dcache_associativity_reset),
+    ARM_CUSTOM_PROP("cache_lvl2_associativity", "number",
+                    cache_lvl2_associativity_get,
+                    cache_lvl2_associativity_set,
+                    cache_lvl2_associativity_reset),
+    ARM_CUSTOM_PROP("cache_lvl3_associativity", "number",
+                    cache_lvl3_associativity_get,
+                    cache_lvl3_associativity_set,
+                    cache_lvl3_associativity_reset),
+
+    ARM_CUSTOM_PROP("cache_lvl1_icache_linesize", "number",
+                    cache_lvl1_icache_linesize_get,
+                    cache_lvl1_icache_linesize_set,
+                    cache_lvl1_icache_linesize_reset),
+    ARM_CUSTOM_PROP("cache_lvl1_dcache_linesize", "number",
+                    cache_lvl1_dcache_linesize_get,
+                    cache_lvl1_dcache_linesize_set,
+                    cache_lvl1_dcache_linesize_reset),
+    ARM_CUSTOM_PROP("cache_lvl2_linesize", "number",
+                    cache_lvl2_linesize_get,
+                    cache_lvl2_linesize_set,
+                    cache_lvl2_linesize_reset),
+    ARM_CUSTOM_PROP("cache_lvl3_linesize", "number",
+                    cache_lvl3_linesize_get,
+                    cache_lvl3_linesize_set,
+                    cache_lvl3_linesize_reset),
+
     /* Fractional properties */
     ARM_FRAC_PROP("feat_CSV2", ID_AA64PFR0, CSV2, ID_AA64PFR1, CSV2_FRAC, csv2_frac_vals),
     ARM_FRAC_PROP("feat_MPAM", ID_AA64PFR0, MPAM, ID_AA64PFR1, MPAM_FRAC, mpam_frac_vals),
@@ -314,6 +515,21 @@ static const char *sve_sub_props[] = {
     NULL
 };
 
+static const char *expose_cache_sub_props[] = {
+    "cache_lvl1_icache_sets", "cache_lvl1_dcache_sets",
+    "cache_lvl1_icache_associativity", "cache_lvl1_dcache_associativity",
+    "cache_lvl1_icache_linesize", "cache_lvl1_dcache_linesize",
+    "cache_lvl1_type",
+    "cache_lvl2_sets", "cache_lvl2_associativity",
+    "cache_lvl2_linesize", "cache_lvl2_type",
+    "cache_lvl3_sets", "cache_lvl3_associativity",
+    "cache_lvl3_linesize", "cache_lvl3_type",
+
+    "cache_icb_type", "cache_ttypen",
+    "cache_louis", "cache_loc", "cache_louu",
+    NULL
+};
+
 static void pauth_get(ARMCPU *cpu, Visitor *v, const char *name, Error **errp)
 {
     uint64_t apa, api, apa3;
@@ -338,9 +554,35 @@ static void sve_get(ARMCPU *cpu, Visitor *v, const char *name, Error **errp)
     visit_type_bool(v, name, &sve_enabled, errp);
 }
 
+static void expose_cache_get(ARMCPU *cpu, Visitor *v, const char *name, Error **errp)
+{
+    visit_type_bool(v, name, &cpu->cache_exposed, errp);
+}
+
+static void expose_cache_set(ARMCPU *cpu, Visitor *v, const char *name,
+                             Error **errp)
+{
+    bool val;
+
+    ERRP_GUARD();
+
+    if (!visit_type_bool(v, name, &val, errp)) {
+        return;
+    }
+
+    arm_composite_set_internal(cpu, arm_find_prop(name), val, name, errp);
+    if (*errp) {
+        error_prepend(errp, "Property '%s': ", name);
+    }
+
+    cpu->cache_exposed = val;
+}
+
 const ArmCpuPropDesc arm_composite_props[] = {
     ARM_COMPOSITE_PROP_GS("pauth", pauth_sub_props, pauth_get, pauth_set),
     ARM_COMPOSITE_PROP("sve", sve_sub_props, sve_get),
+    ARM_COMPOSITE_PROP_GS("expose-cache", expose_cache_sub_props,
+                          expose_cache_get, expose_cache_set),
     { .name = NULL }
 };
 
@@ -448,6 +690,11 @@ static void arm_cpu_prop_get(Object *obj, Visitor *v, const char *name,
     case ARM_PROP_COMPOSITE:
         /* Composite features must have a custom getter */
         g_assert_not_reached();
+        break;
+    case ARM_PROP_CUSTOM:
+        /* Custom getter should be passed. */
+        g_assert_not_reached();
+        break;
     }
 }
 
@@ -541,6 +788,11 @@ static void arm_prop_set_default(ARMCPU *cpu, const char *name, Error **errp)
         return;
     }
 
+    if (p->reset) {
+        p->reset(cpu, name, errp);
+        return;
+    }
+
     switch (p->type) {
     case ARM_PROP_STRING:
     case ARM_PROP_BOOLEAN:
@@ -553,6 +805,10 @@ static void arm_prop_set_default(ARMCPU *cpu, const char *name, Error **errp)
         break;
     case ARM_PROP_COMPOSITE:
         object_property_set_bool(OBJECT(cpu), p->name, false, errp);
+        break;
+    case ARM_PROP_CUSTOM:
+        /* Custom default resetter should be implemetend. */
+        g_assert_not_reached();
         break;
     default:
         g_assert_not_reached();
@@ -669,6 +925,10 @@ static void arm_cpu_prop_set(Object *obj, Visitor *v, const char *name,
     case ARM_PROP_COMPOSITE:
         arm_composite_set(cpu, p, v, name, errp);
         break;
+    case ARM_PROP_CUSTOM:
+        /* Custom setter should be passed. */
+        g_assert_not_reached();
+        break;
     }
 }
 
@@ -688,6 +948,9 @@ void arm_add_cpu_props(Object *obj)
             break;
         case ARM_PROP_NUMERIC:
             type = "number";
+            break;
+        case ARM_PROP_CUSTOM:
+            type = p->u.custom_type;
             break;
         default:
             g_assert_not_reached();
@@ -802,7 +1065,14 @@ void arm_prop_append_supported_values(const ArmCpuPropDesc *prop,
         }
         break;
     }
-
+    case ARM_PROP_COMPOSITE: {
+        /* not supported for composites */
+        break;
+    }
+    case ARM_PROP_CUSTOM: {
+        /* not supported for custom props */
+        break;
+    }
     default:
         g_assert_not_reached();
     }

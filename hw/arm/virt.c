@@ -337,6 +337,16 @@ unsigned int virt_get_caches(const VirtMachineState *vms, CPUCoreCaches *caches)
     ARMISARegisters *isar = &armcpu->isar;
     uint32_t clidr = GET_IDREG(isar, CLIDR);
 
+    /*
+     * under KVM only expose caches when cache_exposed is true.
+     * Without cache_exposed, default view of KVM is in CLIDR_EL1:
+     * 1 line, 1 set, 1 way level 1 unified cache. skip setting up
+     * caches in this case.
+     */
+    if (kvm_enabled() && !armcpu->cache_exposed) {
+        return 0;
+    }
+
     for (int cache_level = 1; cache_level <= CLIDR_CTYPE_MAX_CACHE_LEVEL;
          cache_level++) {
         uint8_t ctype =
@@ -654,9 +664,9 @@ static void fdt_add_cpu_nodes(VirtMachineState *vms)
     bool cache_created = false;
     bool cache_at_topo_level;
 
-    num_cache = virt_get_caches(vms, caches);
+    num_cache = virt_get_caches(vms, caches); /* 0 if caches are not exposed */
 
-    if (mc->smp_props.has_caches &&
+    if (num_cache > 0  && mc->smp_props.has_caches &&
         partial_cache_description(ms, num_cache)) {
         error_setg(&error_fatal, "Missing cache description");
         return;
@@ -758,7 +768,7 @@ static void fdt_add_cpu_nodes(VirtMachineState *vms)
             /* This assumes socket as the highest topological level. */
             socket_offset = 0;
             cluster_offset = 0;
-            cache_at_topo_level =
+            cache_at_topo_level = (num_cache > 0) &&
                 machine_find_lowest_level_cache_at_topo_level(ms,
                     &bottom_node,
                     CPU_TOPOLOGY_LEVEL_SOCKET);
@@ -793,7 +803,7 @@ static void fdt_add_cpu_nodes(VirtMachineState *vms)
             bottom_cluster = top_cluster;
             cluster_offset = socket_offset;
             core_offset = 0;
-            cache_at_topo_level =
+            cache_at_topo_level = (num_cache > 0) &&
                 machine_find_lowest_level_cache_at_topo_level(ms,
                     &bottom_cluster,
                     CPU_TOPOLOGY_LEVEL_CLUSTER);
@@ -828,7 +838,7 @@ static void fdt_add_cpu_nodes(VirtMachineState *vms)
         if (core_id != last_core) {
             bottom_core = top_core;
             core_offset = cluster_offset;
-            cache_at_topo_level =
+            cache_at_topo_level = (num_cache > 0) &&
                 machine_find_lowest_level_cache_at_topo_level(ms,
                     &bottom_core,
                     CPU_TOPOLOGY_LEVEL_CORE);

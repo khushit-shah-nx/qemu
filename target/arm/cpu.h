@@ -1189,6 +1189,9 @@ struct ArchCPU {
 
     /* Generic timer counter frequency, in Hz */
     uint64_t gt_cntfrq_hz;
+
+    /* QOM property to indicate if the cache is exposed */
+    bool cache_exposed;
 };
 
 typedef struct ARMCPUInfo {
