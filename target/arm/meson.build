@@ -14,7 +14,7 @@ arm_ss.add(when: 'TARGET_AARCH64', if_true: files(
   'cpu-idregs.c',
   'arm-cpu-props.c',
   'arm-cpu-models.c',
-))
+), if_false: files('arm-cpu-props-stub.c', 'arm-cpu-models-stub.c'))
 
 arm_common_ss.add(files(
   'mmuidx.c',
