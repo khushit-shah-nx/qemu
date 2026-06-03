@@ -42,6 +42,7 @@ arm_stubs_ss.add(files(
   'gicv5-stubs.c',
   'kvm-stub.c',
   'tcg-stubs.c',
+  'cpu-models-stub.c'
 ))
 arm_user_ss.add(files(
   'el2-stubs.c',
