@@ -47,6 +47,47 @@
 { 'command': 'query-gic-capabilities', 'returns': ['GICCapability'] }
 
 ##
+# @CpuPropInfo:
+#
+# Information about a specific ARM CPU model property.
+#
+# @name: the name of the property
+#
+# @type: the type of the property, any of ('string', 'boolean',
+#     'number').
+#
+# @supported-values: the set of values the host hardware supports
+#     for the property, a list of strings.
+#
+# @composite: name of the encapsulating composite property if any.
+#
+# Since: 11.1
+##
+{ 'struct': 'CpuPropInfo',
+  'data': { 'name': 'str',
+            'type': 'str',
+            'supported-values': 'any',
+            '*composite': 'str' } }
+
+##
+# @query-arm-cpu-props-info:
+#
+# Returns information about most of ARM CPU named model properties.
+# This does not include composite properties or properties already
+# defined by QEMU like (sveNNNN, pmu, etc), This only returns all
+# the newly defined properties like ('feat_*', 'hw_prop_*', etc).
+#
+# With this upper management layers can find out what property values
+# are supported on the given host.
+#
+# Requires KVM to be enabled.
+#
+# Since: 11.1
+##
+{ 'command': 'query-arm-cpu-props-info',
+  'returns': ['CpuPropInfo'] }
+
+##
 # @SsidSizeMode:
 #
 # SMMUv3 SubstreamID size configuration mode.

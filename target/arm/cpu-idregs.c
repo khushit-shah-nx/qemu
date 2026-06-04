@@ -354,3 +354,74 @@ uint64_t arm_get_field_mask(ArmFieldIdx field)
     }
     return field_mask;
 }
+
+void arm_field_foreach_supported_arch_val(ArmFieldIdx field,
+                                          const ARMISARegisters *host_isar,
+                                          ArmFieldValVisitor fn, void *opaque)
+{
+    const ArmIdRegField *f = arm_get_field_desc(field);
+    uint64_t host_val;
+
+    assert(!arm_field_is_idreg_any(field));
+
+    arm_idreg_field_read(host_isar, field, &host_val);
+
+    if (!arm_field_is_writable(field)) {
+        const char *name = arm_arch_val_name(field, host_val);
+        if (name) {
+            fn(name, host_val, opaque);
+        }
+        return;
+    }
+
+    for (uint32_t i = 0; i < f->arch_vals_count; i++) {
+        if (f->arch_vals[i].name &&
+            arm_field_check_val_safe(f->idx, f->arch_vals[i].value, host_isar)) {
+            fn(f->arch_vals[i].name, f->arch_vals[i].value, opaque);
+        }
+    }
+}
+
+char *arm_field_supported_numeric_range(ArmFieldIdx field,
+                                        const ARMISARegisters *host_isar)
+{
+    const ArmIdRegField *f = arm_get_field_desc(field);
+    uint64_t host_val;
+    uint64_t max;
+
+    if (f->length == 64) {
+        max = UINT64_MAX;
+    } else {
+        max = (1ULL << f->length) - 1;
+    }
+
+    arm_idreg_field_read(host_isar, field, &host_val);
+
+    if (!arm_field_is_writable(field)) {
+        return g_strdup_printf("%" PRIu64, host_val);
+    }
+
+    switch (f->safe_rule) {
+    case IDREG_SAFE_LOWER:
+        return g_strdup_printf("0-%" PRIu64, host_val);
+    case IDREG_SAFE_HIGHER:
+        return g_strdup_printf("%" PRIu64 "-%" PRIu64, host_val, max);
+    case IDREG_SAFE_HIGHER_OR_ZERO:
+        if (host_val <= 1) {
+            return g_strdup_printf("0-%" PRIu64, max);
+        }
+        return g_strdup_printf("0,%" PRIu64 "-%" PRIu64, host_val, max);
+    case IDREG_SAFE_SIGNED_LOWER:
+        g_assert_not_reached();
+    case IDREG_SAFE_EXACT:
+        if (f->default_val != host_val) {
+            return g_strdup_printf("%" PRIu64 ",%" PRIu64,
+                                   f->default_val, host_val);
+        }
+        return g_strdup_printf("%" PRIu64, host_val);
+    case IDREG_SAFE_ANY:
+        return g_strdup_printf("0-%" PRIu64, max);
+    default:
+        return g_strdup_printf("%" PRIu64, host_val);
+    }
+}

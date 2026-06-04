@@ -13,6 +13,7 @@
 #include "cpu-idregs.h"
 #include "cpu.h"
 #include "qemu/typedefs.h"
+#include "qobject/qlist.h"
 
 typedef enum ArmCpuPropType {
     ARM_PROP_STRING,
@@ -50,8 +51,12 @@ const ArmCpuPropDesc *get_arm_composite_props(void);
 
 const ArmCpuPropDesc *arm_find_prop(const char *name);
 
+const ArmCpuPropDesc *arm_prop_get_composite_of(const ArmCpuPropDesc *prop);
 void arm_add_cpu_props(Object *obj);
 void arm_add_composite_props(Object *obj);
 const ArmCpuPropDesc *arm_prop_for_field(ArmFieldIdx field);
+void arm_prop_append_supported_values(const ArmCpuPropDesc *prop,
+                                      const ARMISARegisters *host_isar,
+                                      QList *out);
 
 #endif

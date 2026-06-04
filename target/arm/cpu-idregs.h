@@ -104,4 +104,12 @@ bool arm_field_skip_writeback_if_not_writable(ArmFieldIdx field);
 
 uint64_t arm_get_field_mask(ArmFieldIdx field);
 
+typedef void (*ArmFieldValVisitor)(const char *name, uint64_t value,
+                                    void *opaque);
+void arm_field_foreach_supported_arch_val(ArmFieldIdx field,
+           const ARMISARegisters *host_isar,
+           ArmFieldValVisitor fn, void *opaque);
+char *arm_field_supported_numeric_range(ArmFieldIdx field,
+           const ARMISARegisters *host_isar);
+
 #endif /* CPU_IDREGS_H */

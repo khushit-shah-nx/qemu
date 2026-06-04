@@ -34,6 +34,7 @@
 #include "cpu.h"
 #include "arm-cpu-props.h"
 #include "arm-cpu-models.h"
+#include "qobject/qlist.h"
 
 static GICCapability *gic_cap_new(int version)
 {
@@ -61,6 +62,49 @@ GICCapabilityList *qmp_query_gic_capabilities(Error **errp)
     QAPI_LIST_PREPEND(head, v3);
 
     return head;
+}
+
+CpuPropInfoList *qmp_query_arm_cpu_props_info(Error **errp)
+{
+    CpuPropInfoList *info = NULL;
+    CpuPropInfo *prop_info;
+    QList *sv;
+    int i;
+    const ArmCpuPropDesc *props = get_arm_cpu_props();
+
+    if (!kvm_enabled()) {
+        error_setg(errp, "query-arm-cpu-props-info requires KVM");
+        return NULL;
+    }
+
+    for (i = 0; props[i].name; i++) {
+        const ArmCpuPropDesc *pdesc = &props[i];
+        const ArmCpuPropDesc *composite_of = arm_prop_get_composite_of(pdesc);
+
+        prop_info = g_new0(CpuPropInfo, 1);
+        prop_info->name = g_strdup(pdesc->name);
+        prop_info->type = g_strdup(pdesc->type == ARM_PROP_STRING ? "string" :
+                                   pdesc->type == ARM_PROP_BOOLEAN ? "boolean" :
+                                   pdesc->type == ARM_PROP_NUMERIC ? "number" :
+                                   pdesc->type == ARM_PROP_FRACTIONAL ? "string" :
+                                   "unknown");
+
+        sv = qlist_new();
+        arm_prop_append_supported_values(pdesc,
+                                         kvm_arm_get_host_isar(),
+                                         sv);
+
+        prop_info->supported_values = QOBJECT(sv);
+        prop_info->composite = NULL;
+
+        if (composite_of) {
+            prop_info->composite = g_strdup(composite_of->name);
+        }
+
+        QAPI_LIST_PREPEND(info, prop_info);
+    }
+
+    return info;
 }
 
 QEMU_BUILD_BUG_ON(ARM_MAX_VQ > 16);

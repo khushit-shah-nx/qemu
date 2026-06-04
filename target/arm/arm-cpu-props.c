@@ -15,6 +15,8 @@
 #include "arm-cpu-props.h"
 #include "cpu-idregs.h"
 #include "arm-cpu-models.h"
+#include "qobject/qlist.h"
+
 
 #define ARM_SINGLE_FIELD_PROP(prop_name, _type, reg, fld) \
     { .name = (prop_name), .type = ARM_PROP_##_type, \
@@ -733,5 +735,88 @@ const ArmCpuPropDesc *arm_prop_for_field(ArmFieldIdx field)
             return p;
         }
     }
+    return NULL;
+}
+
+static void append_str_to_qlist(const char *name, uint64_t value, void *opaque)
+{
+    QList *list = opaque;
+    qlist_append_str(list, name);
+}
+
+void arm_prop_append_supported_values(const ArmCpuPropDesc *prop,
+                                      const ARMISARegisters *host_isar,
+                                      QList *out)
+{
+    switch (prop->type) {
+    case ARM_PROP_STRING:
+        arm_field_foreach_supported_arch_val(prop->u.field, host_isar,
+                                             append_str_to_qlist, out);
+        break;
+
+    case ARM_PROP_BOOLEAN: {
+        uint64_t host_val;
+        arm_idreg_field_read(host_isar, prop->u.field, &host_val);
+
+        if (!arm_field_is_writable(prop->u.field)) {
+            qlist_append_str(out, host_val ? "on" : "off");
+        } else {
+            if (arm_field_check_val_safe(prop->u.field, 0, host_isar)) {
+                qlist_append_str(out, "off");
+            }
+            if (arm_field_check_val_safe(prop->u.field, 1, host_isar)) {
+                qlist_append_str(out, "on");
+            }
+        }
+        break;
+    }
+
+    case ARM_PROP_NUMERIC: {
+        g_autofree char *range =
+            arm_field_supported_numeric_range(prop->u.field, host_isar);
+        qlist_append_str(out, range);
+        break;
+    }
+
+    case ARM_PROP_FRACTIONAL: {
+        const ArmFracVal *fv;
+        uint64_t host_base_val;
+        uint64_t host_frac_val;
+
+        arm_idreg_field_read(host_isar, prop->u.frac.base_field,
+                             &host_base_val);
+        arm_idreg_field_read(host_isar, prop->u.frac.frac_field,
+                             &host_frac_val);
+
+        for (fv = prop->u.frac.vals; fv->name; fv++) {
+            if (arm_field_check_val_safe(prop->u.frac.base_field,
+                                            fv->base_val, host_isar) &&
+                arm_field_check_val_safe(prop->u.frac.frac_field,
+                                            fv->frac_val, host_isar) &&
+                (arm_field_is_writable(prop->u.frac.base_field) ||
+                 fv->base_val == host_base_val) &&
+                (arm_field_is_writable(prop->u.frac.frac_field) ||
+                 fv->frac_val == host_frac_val)) {
+                qlist_append_str(out, fv->name);
+            }
+        }
+        break;
+    }
+
+    default:
+        g_assert_not_reached();
+    }
+}
+
+const ArmCpuPropDesc *arm_prop_get_composite_of(const ArmCpuPropDesc *prop)
+{
+    for (const ArmCpuPropDesc *p = arm_composite_props; p->name; p++) {
+        for (const char **sub_prop = p->u.comp_sub_props; *sub_prop; sub_prop++) {
+            if (g_str_equal(*sub_prop, prop->name)) {
+                return p;
+            }
+        }
+    }
+
     return NULL;
 }
