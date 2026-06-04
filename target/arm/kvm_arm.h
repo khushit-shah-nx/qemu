@@ -15,6 +15,8 @@
 #include "system/kvm.h"
 #include "target/arm/cpu-qom.h"
 
+typedef struct ARMISARegisters ARMISARegisters;
+
 #define KVM_ARM_VGIC_V2   (1 << 0)
 #define KVM_ARM_VGIC_V3   (1 << 1)
 
@@ -228,6 +230,8 @@ int kvm_arm_set_irq(int cpu, int irqtype, int irq, int level);
 void kvm_arm_enable_mte(Object *cpuobj, Error **errp);
 
 void arm_cpu_kvm_set_irq(void *arm_cpu, int irq, int level);
+
+const ARMISARegisters *kvm_arm_get_host_isar(void);
 
 void arm_gic_cap_kvm_probe(GICCapability *v2, GICCapability *v3);
 
