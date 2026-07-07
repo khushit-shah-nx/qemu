@@ -107,3 +107,9 @@ bool arm_field_is_writable(const ARM64SysRegField *field)
     return (arm64_id_regs[field->index].writable_mask & field_mask)
            == field_mask;
 }
+
+bool field_matches(const ARM64SysRegField *field, ARMIDRegisterIdx index,
+                   const char *name)
+{
+    return field->index == index && !strcmp(field->name, name);
+}
