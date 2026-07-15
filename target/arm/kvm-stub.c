@@ -124,3 +124,10 @@ const ARMISARegisters *kvm_arm_get_host_isar(void)
 {
     return NULL;
 }
+
+void arm_field_get_supported_values(const ARM64SysRegField *field,
+                                    const ARMISARegisters *host_isar,
+                                    ArmFieldValueSet **value_set)
+{
+    g_assert_not_reached();
+}
