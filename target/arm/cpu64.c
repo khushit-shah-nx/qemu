@@ -38,6 +38,7 @@
 #include "internals.h"
 #include "cpu-features.h"
 #include "cpu-idregs.h"
+#include "arm-cpu-models.h"
 #include "trace.h"
 
 /* convert between <register>_IDX and SYS_<register> */
@@ -132,6 +133,20 @@ void arm_cpu_sve_finalize(ARMCPU *cpu, Error **errp)
             FIELD_DP64_IDREG(&cpu->isar, ID_AA64ZFR0, B16B16, 0);
             FIELD_DP64_IDREG(&cpu->isar, ID_AA64ZFR0, SVEVER, 0);
             return;
+        }
+
+        /*
+         * If SVE is enabled but no vector lengths are specified, we must not
+         * default to the host's supported lengths for named CPU models, as
+         * this breaks live migration.
+         */
+        {
+            ARMCPUClass *acc = ARM_CPU_GET_CLASS(cpu);
+            if (acc->info && arm_find_model(acc->info->name)) {
+                error_setg(errp,
+                           "Named CPU models with SVE must set vector lengths");
+                return;
+            }
         }
 
         if (kvm_enabled()) {
@@ -555,6 +570,20 @@ void arm_cpu_pauth_finalize(ARMCPU *cpu, Error **errp)
     ARMPauthFeature features = cpu_isar_feature(pauth_feature, cpu);
     ARMISARegisters *isar = &cpu->isar;
     uint64_t isar1, isar2;
+
+    /*
+     * For named CPU models the model props write the authoritative
+     * APA/API/APA3/GPA/GPI/GPA3 values directly into cpu->isar, so do not
+     * override them here. Since other code relies on cpu->prop_pauth,
+     * mirror the resulting pauth state into prop_pauth.
+     */
+    {
+        ARMCPUClass *acc = ARM_CPU_GET_CLASS(cpu);
+        if (acc->info && arm_find_model(acc->info->name)) {
+            cpu->prop_pauth = cpu_isar_feature(aa64_pauth, cpu);
+            return;
+        }
+    }
 
     /*
      * These properties enable or disable Pauth as a whole, or change
