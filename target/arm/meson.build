@@ -29,6 +29,7 @@ arm_system_ss.add(when: 'CONFIG_KVM',
 arm_system_ss.add(when: 'CONFIG_HVF', if_true: files('hyp_gdbstub.c'))
 
 arm_user_ss.add(files('cpu.c'))
+arm_user_ss.add(files('arm-cpu-models-stub.c'))
 arm_stubs_ss.add(files('cpu32-stubs.c'))
 arm_user_ss.add(files(
   'cpregs-gcs.c',
