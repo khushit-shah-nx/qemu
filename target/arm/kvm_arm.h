@@ -105,6 +105,7 @@ struct kvm_vcpu_init;
  * @init: filled in with the necessary values for creating a host
  * vcpu. If NULL is provided, will not init the vCPU (though the cpufd
  * will still be set up).
+ * @errp: Error handle
  *
  * Create a scratch vcpu in its own VM of the type preferred by the host
  * kernel (as would be used for '-cpu host'), for purposes of probing it
@@ -114,7 +115,7 @@ struct kvm_vcpu_init;
  * false on failure (and fdarray and init are not valid).
  */
 bool kvm_arm_create_scratch_host_vcpu(int *fdarray,
-                                      struct kvm_vcpu_init *init);
+                                      struct kvm_vcpu_init *init, Error **errp);
 
 /**
  * kvm_arm_destroy_scratch_host_vcpu:
@@ -123,6 +124,26 @@ bool kvm_arm_create_scratch_host_vcpu(int *fdarray,
  * Tear down the scratch vcpu created by kvm_arm_create_scratch_host_vcpu.
  */
 void kvm_arm_destroy_scratch_host_vcpu(int *fdarray);
+
+/**
+ * kvm_arm_create_scratch_max_host_vcpu:
+ * @fdarray: filled in with kvmfd, vmfd, cpufd file descriptors in that order
+ * @init_features0: kvm_vcpu_init.features[0] feature flags used during
+ *                  the init
+ * @target: target eventually chosen
+ * @errp: Error handle
+ *
+ * calls kvm_arm_create_scratch_host_vcpu() with kvm_vcpu_init initialized
+ * with all max kvm capabilities supported by the platform among
+ * KVM_CAP_ARM_PMU_V3, KVM_CAP_ARM_SVE, KVM_CAP_ARM_PTRAUTH_ADDRESS,
+ * KVM_CAP_ARM_PTRAUTH_GENERIC, KVM_CAP_ARM_EL2
+ *
+ * Returns: true on success (and fdarray and init are filled in),
+ * false on failure (and fdarray and init are not valid).
+ */
+bool kvm_arm_create_scratch_max_host_vcpu(int *fdarray,
+                                          uint32_t *init_features0,
+                                          uint32_t *target, Error **errp);
 
 /**
  * kvm_arm_set_cpu_features_from_host:
@@ -141,6 +162,16 @@ void kvm_arm_set_cpu_features_from_host(ARMCPU *cpu);
  * are the CPU properties with "kvm-" prefixed names.
  */
 void kvm_arm_add_vcpu_properties(ARMCPU *cpu);
+
+typedef struct ARM64SysReg ARM64SysReg;
+/**
+ * kvm_arm_expose_idreg_properties:
+ * @cpu: The CPU object to generate the properties for
+ * @reg: registers from the host
+ *
+ * analyze the writable mask and generate properties for writable fields
+ */
+void kvm_arm_expose_idreg_properties(ARMCPU *cpu, ARM64SysReg *regs);
 
 /**
  * kvm_arm_steal_time_finalize:
@@ -239,5 +270,8 @@ void arm_gic_cap_kvm_probe(GICCapability *v2, GICCapability *v3);
  * The caller must free the string with g_free().
  */
 char *kvm_print_register_name(uint64_t regidx);
+
+bool kvm_idreg_write_scratch_vcpu(int cpufd, Visitor *v, const char *name,
+                                  void *opaque, Error **errp);
 
 #endif
