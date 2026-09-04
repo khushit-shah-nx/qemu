@@ -34,17 +34,15 @@ running guests in AArch32.
 CPU features that are inherently specific to KVM are
 prefixed with "kvm-" and are described in "KVM VCPU Features".
 
-2. Additionally, the ``host`` CPU model on KVM allows to configure optional
-CPU features via the corresponding ID registers. The host kernel allows
-to write a subset of ID register fields. The host model exposes
-properties for each writable ID register field. Those options are named
-SYSREG_<IDREG>_<FIELD>. IDREG and FIELD names are those used in the
-ARM Architecture Reference Manual. Their availability depend on the host
-capability to let the userspace write those fields. Values set with those
-properties override the initial values retrieved from the host. They are
-written back to KVM and the eventual value applied by KVM depends on whether
-the value is sanitized or not by the host kernel. Then those field values
-are likely to be overriden again by legacy CPU options which apply at the end.
+2. Additionally, the ``host`` CPU model on KVM allows configuring optional
+CPU features through the corresponding ID registers. The host model exposes
+properties for every non-reserved ID register field known to QEMU. Those
+properties are named SYSREG_<IDREG>_<FIELD>. IDREG and FIELD names are those
+used in the Arm Architecture Reference Manual. Values set with those
+properties override the initial values retrieved from the host. Whether a
+value that differs from the host value can be applied depends on KVM support
+and any field-specific handling in QEMU. Legacy CPU options applied later may
+override those field values.
 
 CPU Feature Probing
 ===================
@@ -534,12 +532,10 @@ Note that this is currently only supported under KVM, and with the
 Querying available ID register fields
 -------------------------------------
 
-QEMU will create properties for all ID register fields that are
-reported as being writable by the kernel, and that are known to the
-QEMU instance. Therefore, the same QEMU binary may expose different
-properties when run under a different kernel.
+QEMU creates properties for all non-reserved ID register fields known to
+the QEMU instance.
 
-To find out all available writable ID register fields, use the
+To find out all available ID register fields, use the
 ``query-cpu-model-expansion`` QMP command::
 
   (QEMU) query-cpu-model-expansion type=full model={"name":"host"}
@@ -554,8 +550,10 @@ To find out all available writable ID register fields, use the
    "SYSREG_ID_AA64ISAR0_EL1_DP": 1, (...)
    }}}}
 
-If a certain field in an ID register does not show up in this list, it
-is not writable with the specific host kernel.
+The presence of a property does not imply that every value is supported.
+Non-writable fields must retain their host value, while writable fields are
+limited to the values supported by KVM. A configuration requesting an
+unsupported value is rejected.
 
 A note on compatibility
 -----------------------

@@ -809,7 +809,7 @@ void aarch64_host_initfn(Object *obj)
     kvm_arm_set_cpu_features_from_host(cpu);
     aarch64_add_sve_properties(obj);
 
-    /* generate SYSREG properties according to writable masks */
+    /* generate SYSREG properties */
     kvm_arm_expose_idreg_properties(cpu, arm64_id_regs);
 
 #elif defined(CONFIG_HVF)
