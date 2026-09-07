@@ -159,6 +159,10 @@ static void arm_named_cpu_initfn(Object *obj)
     /* 1.b Properly set RES1 fields. */
     reset_res1_fields(cpu);
 
+    /* Disable PMU for named CPU models. */
+    unset_feature(&cpu->env, ARM_FEATURE_PMU);
+    cpu->has_pmu = false;
+
     /* 2. Add sveNNNN and SYSREG_ properties */
     aarch64_add_sve_properties(obj);
     aarch64_add_idregs_properties(obj);
