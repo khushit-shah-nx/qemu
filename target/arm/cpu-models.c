@@ -362,6 +362,78 @@ static void reset_res1_fields(ARMCPU *cpu)
     }
 }
 
+/*
+ * From ARM ARM:
+ *
+ *     For unused encodings in the part of the space that has op1==0 and
+ *     CRm=={2-7}, direct reads that are not trapped behave as Reserved,
+ *     RES0 to ensure correct behavior if the encodings are used for ID
+ *     registers in the future.
+ *
+ * It includes every ID_AA64* register.
+ *
+ * For named CPU models, we can check if any of the unknown ID registers
+ * that fall into this space is non-zero on the host. If so, the named CPU
+ * model leaks those host features. Error out in such case.
+ *
+ * We cannot do the same for the remaining Feature ID space (op1==0 and
+ * CRm==0, or op1=={1,3}). Unused encodings there are UNDEFINED. The
+ * implemented registers in that space (MIDR_EL1, CTR_EL0, DCZID_EL0,
+ * CCSIDR_EL1, ...) are identification or cache geometry.
+ */
+static void arm_named_cpu_zero_unknown_feature_ids(ARMCPU *cpu, Error **errp)
+{
+    uint32_t init_features0 = 0;
+    static bool checked;
+    uint32_t target;
+    int fdarray[3];
+    int crm, op2;
+    int fd;
+
+    if (checked) {
+        return;
+    }
+
+    if (!kvm_arm_create_scratch_max_host_vcpu(fdarray, &init_features0,
+                                              &target, errp)) {
+        return;
+    }
+
+    fd = fdarray[2];
+    for (crm = 2; crm <= 7; crm++) {
+        for (op2 = 0; op2 <= 7; op2++) {
+            uint64_t val = 0;
+            int ret;
+
+            if (get_sysreg_idx(ENCODE_ID_REG(3, 0, 0, crm, op2)) != -1) {
+                continue;
+            }
+
+            ret = kvm_arm_read_sys_reg64(fd, &val, 3, 0, 0, crm, op2);
+            if (ret) {
+                continue;
+            }
+
+            /*
+             * TODO: if this encoding is writable, try to write 0?
+             */
+            if (val) {
+                error_setg(errp,
+                           "unknown Feature ID register "
+                           "(op0=3, op1=0, CRn=0, CRm=%d, op2=%d) "
+                           "reads as 0x%" PRIx64 " on the host; named CPU "
+                           "models cannot hide it",
+                           crm, op2, val);
+                kvm_arm_destroy_scratch_host_vcpu(fdarray);
+                return;
+            }
+        }
+    }
+
+    kvm_arm_destroy_scratch_host_vcpu(fdarray);
+    checked = true;
+}
+
 static void arm_named_cpu_initfn(Object *obj)
 {
     ARMCPU *cpu = ARM_CPU(obj);
@@ -401,6 +473,8 @@ static void arm_named_cpu_initfn(Object *obj)
 
     /* 3. Realize the model chain. */
     arm_realize_model_chain(obj, model, &error_abort);
+
+    arm_named_cpu_zero_unknown_feature_ids(cpu, &error_abort);
 }
 
 void arm_register_named_cpu_models(void)

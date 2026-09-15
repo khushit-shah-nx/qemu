@@ -50,6 +50,13 @@ void kvm_arm_set_cpu_features_from_host(ARMCPU *cpu)
     g_assert_not_reached();
 }
 
+int kvm_arm_read_sys_reg64(int fd, uint64_t *val,
+                           uint8_t op0, uint8_t op1,
+                           uint8_t crn, uint8_t crm, uint8_t op2)
+{
+    g_assert_not_reached();
+}
+
 void kvm_arm_add_vcpu_properties(ARMCPU *cpu)
 {
     g_assert_not_reached();

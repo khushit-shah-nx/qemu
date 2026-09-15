@@ -57,8 +57,9 @@ int get_sysreg_idx(ARMSysRegs sysreg)
 {
     switch (sysreg) {
 #include "cpu-sysregs.h.inc"
+    default:
+        return -1;
     }
-    g_assert_not_reached();
 }
 
 #undef DEF

@@ -37,6 +37,6 @@ typedef enum ARMSysRegs {
 
 extern const uint32_t id_register_sysreg[NUM_ID_IDX];
 
-int get_sysreg_idx(ARMSysRegs sysreg);
+int get_sysreg_idx(ARMSysRegs sysreg); /* -1 if @sysreg is not a known ID register */
 
 #endif /* ARM_CPU_SYSREGS_H */
