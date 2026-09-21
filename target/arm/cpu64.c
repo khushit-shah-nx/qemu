@@ -771,7 +771,7 @@ static void aarch64_a53_initfn(Object *obj)
 }
 
 #if defined(CONFIG_KVM)
-static void kvm_arm_set_cpreg_mig_tolerances(ARMCPU *cpu)
+void kvm_arm_set_cpreg_mig_tolerances(ARMCPU *cpu)
 {
     /*
      * Registers that may be in the incoming stream and not exposed
@@ -1201,7 +1201,7 @@ aarch64_add_one_idreg_properties(Object *obj, ARM64SysReg *reg)
  *
  * @cpu: cpu the properties are attached to
  */
-static void aarch64_add_idreg_properties(Object *obj)
+void aarch64_add_idreg_properties(Object *obj)
 {
     for (int i = 0; i < NUM_ID_IDX; i++) {
         ARM64SysReg *sysregdesc = &arm64_id_regs[i];
