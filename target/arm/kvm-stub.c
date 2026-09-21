@@ -141,3 +141,8 @@ void aarch64_preapply_vcpu_init_sysreg_props(ARMCPU *cpu, Error **errp)
 {
     g_assert_not_reached();
 }
+
+void aarch64_sync_sve_sysregs(ARMCPU *cpu, Error **errp)
+{
+    g_assert_not_reached();
+}

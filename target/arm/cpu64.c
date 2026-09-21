@@ -39,6 +39,7 @@
 #include "internals.h"
 #include "cpu-features.h"
 #include "cpu-idregs.h"
+#include "cpu-models.h"
 #include "trace.h"
 
 /* convert between <register>_IDX and SYS_<register> */
@@ -141,6 +142,19 @@ void aarch64_cpu_sve_finalize(ARMCPU *cpu, Error **errp)
             FIELD_DP64_IDREG(&cpu->isar, ID_AA64ZFR0, B16B16, 0);
             FIELD_DP64_IDREG(&cpu->isar, ID_AA64ZFR0, SVEVER, 0);
             return;
+        }
+
+        /*
+         * If SVE is enabled but no vector lengths are specified, we must not
+         * default to the host's supported lengths for named CPU models.
+         */
+        {
+            ARMCPUClass *acc = ARM_CPU_GET_CLASS(cpu);
+            if (acc->info && arm_find_model(acc->info->name)) {
+                error_setg(errp,
+                           "Named CPU models with SVE must set vector lengths");
+                return;
+            }
         }
 
         if (kvm_enabled()) {
@@ -821,6 +835,39 @@ void kvm_arm_set_cpreg_mig_tolerances(ARMCPU *cpu)
     ((uint32_t)(((uint64_t)(key)) >> 8))
 #define IDREG_FIELD_KEY_TO_SHIFT(key) \
     ((uint8_t)(((uint64_t)(key)) & 0xFF))
+
+/**
+ * When SVE is disabled, associated bits in ZFR0 fields are also cleared,
+ * but named CPU models might have set values for the corresponding ZFR0
+ * fields while enabling SVE. It is pretty inconvenient for users to disable
+ * each of those fields manually.
+ * Instead, sync any ZFR0 props values we have with cpu->isar state
+ * here if SVE is disabled.
+ */
+void aarch64_sync_sve_sysregs(ARMCPU *cpu, Error **errp)
+{
+    ARM64SysReg *reg = &arm64_id_regs[ID_AA64ZFR0_EL1_IDX];
+    uint64_t zfr0;
+
+    if (cpu_isar_feature(aa64_sve, cpu)) {
+        return;
+    }
+
+    zfr0 = GET_IDREG(&cpu->isar, ID_AA64ZFR0);
+
+    for (uint32_t i = 0; i < reg->fields_count; i++) {
+        ARM64SysRegField *field = &reg->fields[i];
+        uint64_t key = IDREG_FIELD_KEY(field->index, field->shift);
+
+        if (!g_hash_table_contains(cpu->sysreg_props, GUINT_TO_POINTER(key))) {
+            continue;
+        }
+
+        g_hash_table_insert(cpu->sysreg_props, GUINT_TO_POINTER(key),
+                            GUINT_TO_POINTER(extract64(zfr0, field->shift,
+                                                       field->length)));
+    }
+}
 
 static ARM64SysRegField *arm_sysreg_get_field(ARM64SysReg *reg, int bit)
 {
