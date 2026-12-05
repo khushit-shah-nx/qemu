@@ -340,10 +340,8 @@ static int kvm_feature_idx_to_idregs_idx(int kidx)
 }
 
 /*
- * sync_vcpu_idregs_from_kvm: Read all writable ID register values
+ * sync_vcpu_idregs_from_kvm: Read all ID register values
  * from KVM vcpu and populate @vcpu->isar.idregs[] with those values
- *
- * Need to be called once the writable mask has been populated
  *
  * @cpu: vcpu
  */
@@ -357,17 +355,53 @@ static int sync_vcpu_idregs_from_kvm(ARMCPU *cpu)
         uint64_t *reg;
         int ret;
 
-        if (!sysregdesc->writable_mask) {
+        reg = &cpu->isar.idregs[i];
+
+        /* Skip DEMUX regs indices */
+        if (sysregdesc->name == NULL) {
             continue;
         }
+        /*
+         * Very few registers are not actually readable through KVM with
+         * this GET_ONE_REG ioctl.
+         * We need to special case them for now.
+         */
+        if (sysregdesc->index == DCZID_EL0_IDX) {
+            /*
+             * host-passthrough but not exposed with KVM_GET_ONE_REG
+             * read it directly from hardware.
+             */
+            asm volatile("mrs %0, DCZID_EL0" : "=r" (*reg));
+            continue;
+        } else if (sysregdesc->index == GMID_EL1_IDX) {
+            /*
+             * host-passthrough, but not exposed with KVM_GET_ONE_REG
+             * only matters when MTE is enabled, but this is a clear miss
+             * as QEMU cannot read this directly.
+             */
+            continue;
+        } else if (sysregdesc->index == SMIDR_EL1_IDX) {
+            /*
+             * RES0 for the guest as KVM does not support SME;
+             */
+            continue;
+        } else if (sysregdesc->index == CCSIDR_EL1_IDX ||
+                   sysregdesc->index == CCSIDR2_EL1_IDX) {
+            /* DEMUX regs; cannot read through KVM_GET_ONE_REG */
+            continue;
+        } else {
+            ret = read_sys_reg64(fd, reg, idregs_sysreg_to_kvm_reg(sysreg));
+            if (ret) {
+                if (errno == ENOENT) {
+                    warn_report("%s register not readable through KVM", sysregdesc->name);
+                    continue;
+                }
 
-        reg = &cpu->isar.idregs[i];
-        ret = read_sys_reg64(fd, reg, idregs_sysreg_to_kvm_reg(sysreg));
-        if (ret) {
-            error_report("%s error reading value of host %s register (%m)",
-                         __func__, sysregdesc->name);
+                error_report("%s error reading value of host %s register (%m)",
+                            __func__, sysregdesc->name);
 
-            return ret;
+                return ret;
+            }
         }
         trace_get_host_cpu_idregs(sysregdesc->name, *reg);
     }
