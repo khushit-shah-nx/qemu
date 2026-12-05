@@ -1092,7 +1092,13 @@ aarch64_add_one_idreg_properties(Object *obj, ARM64SysReg *reg)
             continue;
         }
 
-        prop_name = g_strdup_printf("SYSREG_%s_%s", reg->name, field->name);
+        if (field->index == REVIDR_EL1_IDX || field->index == AIDR_EL1_IDX) {
+            g_assert(field->length == 64);
+            prop_name = g_strdup_printf("SYSREG_%s", reg->name);
+        } else {
+            prop_name = g_strdup_printf("SYSREG_%s_%s", reg->name, field->name);
+        }
+
         object_property_add(obj, prop_name, "uint64", &uint64_type_info,
                             get_sysreg_prop, set_sysreg_prop, NULL, field);
         trace_add_idreg_property(prop_name, lower, upper, field_writable_mask);
@@ -1120,19 +1126,9 @@ static void aarch64_add_idreg_properties(Object *obj)
     for (int i = 0; i < NUM_ID_IDX; i++) {
         ARM64SysReg *sysregdesc = &arm64_id_regs[i];
 
-        if (!sysregdesc->writable_mask) {
-            continue;
+        if (sysregdesc->writable_mask) {
+            aarch64_add_one_idreg_properties(obj, sysregdesc);
         }
-        /*
-         * special case REVIDR_EL1 and AIDR_EL1 which are writable but
-         * do not expose named fields. They will need to be handled
-         * separately
-         */
-        if (!strcmp(sysregdesc->name, "REVIDR_EL1") ||
-            !strcmp(sysregdesc->name, "AIDR_EL1")) {
-            continue;
-        }
-        aarch64_add_one_idreg_properties(obj, sysregdesc);
     }
 }
 #endif
