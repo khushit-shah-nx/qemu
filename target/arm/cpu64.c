@@ -1052,10 +1052,6 @@ static void get_sysreg_prop(Object *obj, Visitor *v,
  *
  * @obj: CPU object
  * @reg: Description of the sysreg
- *
- * Always check the consistency between writable_mask and register
- * fields description: if a field is writable make sure all its bits
- * are writable. Also make sure only named fields are writable.
  */
 static int
 aarch64_add_one_idreg_properties(Object *obj, ARM64SysReg *reg)
@@ -1080,18 +1076,6 @@ aarch64_add_one_idreg_properties(Object *obj, ARM64SysReg *reg)
             continue;
         }
 
-        if (field_writable_mask &&
-            field_writable_mask != MAKE_64BIT_MASK(0, length)) {
-            /* only a part of the field is writable, this should never happen */
-            error_report("field %s is not fully writable! (0x%"PRIx64")",
-                         field->name, field_writable_mask);
-        }
-        map = map & ~field_mask;
-
-        if (!field_writable_mask) {
-            continue;
-        }
-
         if (field->index == REVIDR_EL1_IDX || field->index == AIDR_EL1_IDX) {
             g_assert(field->length == 64);
             prop_name = g_strdup_printf("SYSREG_%s", reg->name);
@@ -1105,10 +1089,7 @@ aarch64_add_one_idreg_properties(Object *obj, ARM64SysReg *reg)
         g_free(prop_name);
         nb_sysreg_props++;
     }
-    if (map) {
-        error_report("%s has writable bits which do not match "
-                     "any named field! (0x%" PRIx64")", reg->name, map);
-    }
+
     trace_nb_sysreg_props(reg->name, nb_sysreg_props);
     return 0;
 }
@@ -1126,9 +1107,7 @@ static void aarch64_add_idreg_properties(Object *obj)
     for (int i = 0; i < NUM_ID_IDX; i++) {
         ARM64SysReg *sysregdesc = &arm64_id_regs[i];
 
-        if (sysregdesc->writable_mask) {
-            aarch64_add_one_idreg_properties(obj, sysregdesc);
-        }
+        aarch64_add_one_idreg_properties(obj, sysregdesc);
     }
 }
 #endif
