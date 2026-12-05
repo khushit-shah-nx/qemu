@@ -12,6 +12,7 @@
 #include "qemu/osdep.h"
 #include "cpu.h"
 #include "kvm_arm.h"
+#include "internals.h"
 
 bool write_kvmstate_to_list(ARMCPU *cpu)
 {
@@ -132,6 +133,11 @@ int kvm_arm_create_init_scratch_vcpu(ARMCPU *cpu, int *fdarray, Error **errp)
 }
 
 void kvm_arm_destroy_scratch_host_vcpu(int *fdarray)
+{
+    g_assert_not_reached();
+}
+
+void aarch64_preapply_vcpu_init_sysreg_props(ARMCPU *cpu, Error **errp)
 {
     g_assert_not_reached();
 }

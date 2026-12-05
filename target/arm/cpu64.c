@@ -836,13 +836,10 @@ static ARM64SysRegField *arm_sysreg_get_field(ARM64SysReg *reg, int bit)
 }
 
 /*
- * SYSREG properties that are not exposed yet because the fields
- * are not yet writable and which are known to conflict with legacy
- * composite options (EL3, MTE, SVE, pauth, ...). In case they get
- * exposed by the kernel we will mention qemu is not ready to support
- * them
+ * SYSREG properties that are known to map to vCPU init flags and should be
+ * pre-applied or checked for consistency before vCPU is created.
  */
-static const char * const aarch64_sysreg_prop_not_fully_handled[] = {
+static const char * const aarch64_vcpu_init_sysreg_props[] = {
     "SYSREG_ID_AA64PFR1_EL1_MTE",
     "SYSREG_ID_AA64PFR0_EL1_SVE",
     "SYSREG_ID_AA64ISAR1_EL1_APA",
@@ -851,17 +848,112 @@ static const char * const aarch64_sysreg_prop_not_fully_handled[] = {
     "SYSREG_ID_AA64ISAR1_EL1_GPI",
     "SYSREG_ID_AA64ISAR2_EL1_APA3",
     "SYSREG_ID_AA64ISAR2_EL1_GPA3",
+    "SYSREG_ID_AA64DFR0_EL1_PMUVer",
+    "SYSREG_ID_AA64PFR0_EL1_EL2"
 };
 
 static bool
-aarch64_sysreg_prop_is_not_fully_handled(const char *prop_name)
+aarch64_is_vcpu_init_sysreg_prop(const char *prop_name)
 {
-    for (int i = 0; i < ARRAY_SIZE(aarch64_sysreg_prop_not_fully_handled); i++) {
-        if (g_str_equal(prop_name, aarch64_sysreg_prop_not_fully_handled[i])) {
+    for (int i = 0; i < ARRAY_SIZE(aarch64_vcpu_init_sysreg_props); i++) {
+        if (g_str_equal(prop_name, aarch64_vcpu_init_sysreg_props[i])) {
             return true;
         }
     }
     return false;
+}
+
+/**
+ * aarch64_preapply_vcpu_init_sysreg_props:
+ *
+ * Apply and sync SYSREG_* properties which maps to vCPU init flags. With
+ * this, SYSREG_ prop if provided is the authoratative state of cpu
+ * properties (not the machine properties) related to vCPU init flags.
+ * properties that are controlled by the machine are verified for
+ * consistency.
+ *
+ * NOTE: 'aarch64' is not handled here as there is no SYSREG_ prop that
+ * describes the same thing.
+ */
+void aarch64_preapply_vcpu_init_sysreg_props(ARMCPU *cpu, Error **errp)
+{
+    gpointer key_ptr, value_ptr;
+    GHashTableIter iter;
+
+    bool pauth_found = false;
+
+    g_hash_table_iter_init(&iter, cpu->sysreg_props);
+
+    while (g_hash_table_iter_next(&iter, &key_ptr, &value_ptr)) {
+        uint64_t key = (uint64_t)key_ptr;
+        uint64_t newfv = (uint64_t)value_ptr;
+        uint32_t reg_idx = IDREG_FIELD_KEY_TO_REG_IDX(key);
+        uint8_t lower = IDREG_FIELD_KEY_TO_SHIFT(key);
+        ARM64SysReg *reg = &arm64_id_regs[reg_idx];
+        ARM64SysRegField *field = arm_sysreg_get_field(reg, lower);
+
+        if (!field) {
+            error_setg(errp, "SYSREG property key 0x%" PRIx64
+                       " does not match any field of %s", key, reg->name);
+            return;
+        }
+
+        g_autofree char *propname =
+            g_strdup_printf("SYSREG_%s_%s", reg->name, field->name);
+
+        if (!aarch64_is_vcpu_init_sysreg_prop(propname)) {
+            continue;
+        }
+
+        /* no handling for SVE is needed as isar is the referenced state */
+
+        if (reg_idx == ID_AA64ISAR1_EL1_IDX || reg_idx == ID_AA64ISAR2_EL1_IDX) {
+            pauth_found = true;
+        }
+
+        if (!strcmp(propname, "SYSREG_ID_AA64DFR0_EL1_PMUVer")) {
+            cpu->has_pmu = newfv > 0;
+            if (cpu->has_pmu) {
+                set_feature(&cpu->env, ARM_FEATURE_PMU);
+            } else {
+                unset_feature(&cpu->env, ARM_FEATURE_PMU);
+            }
+        }
+
+        /* machine controlled, just verify consistency */
+        if (!strcmp(propname, "SYSREG_ID_AA64PFR1_EL1_MTE")) {
+            if (!cpu->kvm_mte && newfv > 0) {
+                error_setg(errp, "%s is non-0 whereas mte is unset", propname);
+                return;
+            } else if (cpu->kvm_mte && newfv == 0) {
+                error_setg(errp, "%s is 0 whereas mte is set", propname);
+                return;
+            }
+        }
+
+        /* machine controlled, just verify consistency */
+        if (!strcmp(propname, "SYSREG_ID_AA64PFR0_EL1_EL2")) {
+            if (cpu->has_el2 && newfv == 0) {
+                error_setg(errp,
+                           "Inconsistent -machine virtualization=on and %s=0",
+                           propname);
+                return;
+            } else if (!cpu->has_el2 && newfv > 0) {
+                error_setg(errp,
+                           "Inconsistent -machine virtualization=off and %s > 0",
+                           propname);
+                return;
+            }
+        }
+
+        cpu->isar.idregs[field->index] =
+            deposit64(cpu->isar.idregs[field->index],
+                      field->shift, field->length, newfv);
+    }
+
+    if (pauth_found) {
+        cpu->prop_pauth = cpu_isar_feature(aa64_pauth, cpu);
+    }
 }
 
 /**
@@ -877,20 +969,7 @@ bool arm_cpu_validate_sysreg_prop(ARMCPU *cpu, ARM64SysRegField *field,
     g_autofree char *propname =
         g_strdup_printf("SYSREG_%s_%s", sysregdesc->name, field->name);
 
-    /* virtualization */
-    if (!strcmp(propname, "SYSREG_ID_AA64PFR0_EL1_EL2")) {
-        if (cpu->has_el2 && value == 0) {
-            error_setg(errp,
-                       "Inconsistent -machine virtualization=on and %s=0",
-                       propname);
-            return false;
-        } else if (!cpu->has_el2 && value > 0) {
-            error_setg(errp,
-                       "Inconsistent -machine virtualization=off and %s > 0",
-                       propname);
-            return false;
-        }
-    } else if (!strcmp(propname, "SYSREG_ID_AA64PFR0_EL1_EL3")) {
+    if (!strcmp(propname, "SYSREG_ID_AA64PFR0_EL1_EL3")) {
         if (!cpu->has_el3 && value) {
             error_setg(errp,
                        "Inconsistent -machine secure=off and %s > 0",
@@ -903,15 +982,6 @@ bool arm_cpu_validate_sysreg_prop(ARMCPU *cpu, ARM64SysRegField *field,
                        propname);
             return false;
         }
-    /* PMU */
-    } else if (!strcmp(propname, "SYSREG_ID_AA64DFR0_EL1_PMUVer")) {
-        if (cpu->has_pmu && value == 0) {
-            error_setg(errp, "%s is 0 whereas pmu is set", propname);
-            return false;
-        } else if (!cpu->has_pmu && value) {
-            error_setg(errp, "%s is non null whereas pmu is unset", propname);
-            return false;
-        }
     /* aarch64=off */
     } else if (!arm_feature(&cpu->env, ARM_FEATURE_AARCH64)) {
         if ((!strcmp(propname, "SYSREG_ID_AA64PFR0_EL1_EL0") ||
@@ -921,11 +991,6 @@ bool arm_cpu_validate_sysreg_prop(ARMCPU *cpu, ARM64SysRegField *field,
                        propname);
             return false;
         }
-    }
-    if (aarch64_sysreg_prop_is_not_fully_handled(propname)) {
-        error_setg(errp, "%s is now exposed but qemu is not ready to support it",
-                   propname);
-        return false;
     }
     return true;
 }

@@ -198,6 +198,20 @@ qmp_query_arm_cpu_model_expansion(CpuModelExpansionType type,
             }
         }
 
+        /* some SYSREG_ props might also afffect vCPU init flags */
+        for (const QDictEntry *entry = qdict_first(qdict_in);
+             entry != NULL; entry = qdict_next(qdict_in, entry)) {
+            const char *key = qdict_entry_key(entry);
+
+            if (!g_str_has_prefix(key, "SYSREG_")) {
+                continue;
+            }
+            if (!object_property_set_qobject(obj, key,
+                                            qdict_entry_value(entry), &err)) {
+                break;
+            }
+        }
+
         if (err) {
             goto bail_out;
         }
