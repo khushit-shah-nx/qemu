@@ -173,6 +173,22 @@ int kvm_arm_read_sys_reg64(int fd, uint64_t *val,
  */
 void kvm_arm_add_vcpu_properties(ARMCPU *cpu);
 
+typedef struct ArmFieldRange {
+    uint64_t min;
+    uint64_t max;
+} ArmFieldRange;
+
+/**
+ * kvm_arm_field_get_supported_values:
+ * @field: The field to get the supported values for
+ * @host_val: The host value for the field
+ *
+ * Returns a GArray of ArmFieldRange structs representing the supported
+ * values for the @field
+ */
+GArray *kvm_arm_field_get_supported_values(const ARM64SysRegField *field,
+                                           uint64_t host_val);
+
 /**
  * kvm_arm_steal_time_finalize:
  * @cpu: ARMCPU for which to finalize kvm-steal-time

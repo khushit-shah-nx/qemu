@@ -153,3 +153,9 @@ void aarch64_sync_sve_sysregs(ARMCPU *cpu, Error **errp)
 {
     g_assert_not_reached();
 }
+
+GArray *kvm_arm_field_get_supported_values(const ARM64SysRegField *field,
+                                        uint64_t host_val)
+{
+    g_assert_not_reached();
+}
