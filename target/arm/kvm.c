@@ -227,6 +227,13 @@ static int read_sys_reg64(int fd, uint64_t *pret, uint64_t id)
     return ioctl(fd, KVM_GET_ONE_REG, &idreg);
 }
 
+int kvm_arm_read_sys_reg64(int fd, uint64_t *val,
+                           uint8_t op0, uint8_t op1,
+                           uint8_t crn, uint8_t crm, uint8_t op2)
+{
+    return read_sys_reg64(fd, val, ARM64_SYS_REG(op0, op1, crn, crm, op2));
+}
+
 static bool kvm_arm_pauth_supported(void)
 {
     return (kvm_check_extension(kvm_state, KVM_CAP_ARM_PTRAUTH_ADDRESS) &&
@@ -662,6 +669,9 @@ void kvm_arm_set_cpu_features_from_host(ARMCPU *cpu)
             if (mask) {
                 int idx = kvm_feature_idx_to_idregs_idx(i);
 
+                if (idx < 0) {
+                    continue;
+                }
                 arm64_id_regs[idx].writable_mask = mask;
             }
         }
