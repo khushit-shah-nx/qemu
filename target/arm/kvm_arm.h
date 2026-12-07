@@ -190,6 +190,19 @@ GArray *kvm_arm_field_get_supported_values(const ARM64SysRegField *field,
                                            uint64_t host_val);
 
 /**
+ * kvm_arm_idreg_field_is_blocked:
+ * @field: The field to check
+ * @model_val: The model value to check
+ * @host_val: The host value to check
+ *
+ * Returns true if the @model_val is blocked by the @host_val, and false
+ * otherwise.
+ */
+bool kvm_arm_idreg_field_is_blocked(const ARM64SysRegField *field,
+                                    uint64_t model_val,
+                                    uint64_t host_val);
+
+/**
  * kvm_arm_steal_time_finalize:
  * @cpu: ARMCPU for which to finalize kvm-steal-time
  * @errp: Pointer to Error* for error propagation

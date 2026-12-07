@@ -516,6 +516,70 @@ out:
 
 }
 
+void arm_cpu_class_check_missing_features(ARMCPUClass *acc,
+                                          Object *host_obj,
+                                          strList **blockers)
+{
+    Object *obj = object_new_with_class(OBJECT_CLASS(acc));
+    Error *err = NULL;
+    ARMCPU *host_cpu = ARM_CPU(host_obj);
+    ObjectPropertyIterator iter;
+    ObjectProperty *prop;
+
+    if (!kvm_enabled() || !arm_find_model(acc->info->name)) {
+        goto out;
+    }
+
+    object_property_iter_init(&iter, obj);
+    while ((prop = object_property_iter_next(&iter))) {
+        const ARM64SysRegField *field;
+        uint64_t model_val, host_val;
+
+        /* check sveNNNN properties */
+        if (g_str_has_prefix(prop->name, "sve") &&
+            !g_str_equal(prop->name, "sve") &&
+            g_ascii_isdigit(prop->name[3])) {
+            bool model_on = object_property_get_bool(obj, prop->name,
+                                                     &err);
+            if (err) {
+                goto out;
+            }
+            bool host_on = object_property_get_bool(OBJECT(host_cpu),
+                                                     prop->name, &err);
+            if (err) {
+                goto out;
+            }
+
+            if (model_on && !host_on) {
+                QAPI_LIST_PREPEND(*blockers, g_strdup(prop->name));
+            }
+            continue;
+        }
+
+        if (!g_str_has_prefix(prop->name, "SYSREG_")) {
+            continue;
+        }
+
+        field = prop->opaque;
+        model_val = object_property_get_uint(obj, prop->name, &err);
+        if (err) {
+            goto out;
+        }
+        host_val = object_property_get_uint(OBJECT(host_cpu), prop->name,
+                                            &err);
+        if (err) {
+            goto out;
+        }
+
+        if (kvm_arm_idreg_field_is_blocked(field, model_val, host_val)) {
+            QAPI_LIST_PREPEND(*blockers, g_strdup(prop->name));
+        }
+    }
+out:
+    error_free(err);
+    object_unref(obj);
+}
+
 void arm_register_named_cpu_models(void)
 {
     static ARMCPUInfo *arm_named_cpu_infos;

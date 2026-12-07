@@ -1451,6 +1451,21 @@ done:
     return ranges;
 }
 
+bool kvm_arm_idreg_field_is_blocked(const ARM64SysRegField *field,
+                                    uint64_t model_val,
+                                    uint64_t host_val)
+{
+    g_autoptr(GArray) ranges = kvm_arm_field_get_supported_values(field, host_val);
+
+    for (size_t i = 0; i < ranges->len; i++) {
+        const ArmFieldRange *r = &g_array_index(ranges, ArmFieldRange, i);
+        if (model_val >= r->min && model_val <= r->max) {
+            return false;
+        }
+    }
+    return true;
+}
+
 static int
 kvm_arm_set_idreg_field(ARMCPU *cpu, ARM64SysRegField *field,
                         uint64_t newfv, uint64_t *appliedfv, Error **errp)

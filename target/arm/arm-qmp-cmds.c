@@ -473,17 +473,64 @@ bail_out:
 
 static void arm_cpu_add_definition(gpointer data, gpointer user_data)
 {
-    ObjectClass *oc = data;
+    ObjectClass *oc = data, *oc_host;
     CpuDefinitionInfoList **cpu_list = user_data;
+    Error *err = NULL;
     CpuDefinitionInfo *info;
+    Object *host_obj = NULL;
     const char *typename;
+    int fdarray[3];
+    int fd = -1;
 
     typename = object_class_get_name(oc);
     info = g_malloc0(sizeof(*info));
     info->name = cpu_model_from_type(typename);
     info->q_typename = g_strdup(typename);
 
+    /* calculate blockers */
+    if (kvm_enabled()
+            && !g_str_equal(info->name, "host")
+            && !g_str_equal(info->name, "max")
+            && arm_find_model(info->name) != NULL) {
+        /*
+         * Pass a host CPU object with machine defaults applied and
+         * ID regs synced to the check function so we only need
+         * to create it once.
+         */
+        oc_host = cpu_class_by_name(TYPE_ARM_CPU, "host");
+        if (!oc_host) {
+            goto finish;
+        }
+
+        host_obj = object_new_with_class(oc_host);
+
+        arm_cpu_apply_machine_defaults(host_obj);
+
+        arm_cpu_finalize_features(ARM_CPU(host_obj), &err);
+        if (err) {
+            goto finish;
+        }
+
+        fd = kvm_arm_create_init_scratch_vcpu(ARM_CPU(host_obj), fdarray, &err);
+        if (fd < 0) {
+            goto finish;
+        }
+
+        arm_cpu_class_check_missing_features(ARM_CPU_CLASS(oc), host_obj,
+                                             &info->unavailable_features);
+        info->has_unavailable_features = true;
+    }
+
+finish:
     QAPI_LIST_PREPEND(*cpu_list, info);
+    if (fd >= 0) {
+        kvm_arm_destroy_scratch_host_vcpu(fdarray);
+        CPU(host_obj)->kvm_fd = -1;
+    }
+    if (host_obj != NULL) {
+        object_unref(host_obj);
+    }
+    error_free(err);
 }
 
 CpuDefinitionInfoList *qmp_query_arm_cpu_definitions(Error **errp)

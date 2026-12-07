@@ -11,3 +11,9 @@ const ArmNamedCpuModel *arm_find_model(const char *name)
 {
     return NULL;
 }
+
+void arm_cpu_class_check_missing_features(ARMCPUClass *acc,
+                                          Object *host_obj,
+                                          strList **blockers)
+{
+}

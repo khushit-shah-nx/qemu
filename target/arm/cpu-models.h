@@ -4,6 +4,7 @@
 
 #include "qapi/error.h"
 #include "qom/object.h"
+#include "cpu.h"
 
 typedef enum ArmModelPropType {
     ARM_MODEL_PROP_BOOL,
@@ -32,5 +33,8 @@ void arm_apply_model_props(Object *obj, const ArmModelPropValue *props,
                            Error **errp);
 void arm_realize_model_chain(Object *obj, const ArmNamedCpuModel *model,
                              Error **errp);
+void arm_cpu_class_check_missing_features(ARMCPUClass *acc,
+                                          Object *host_obj,
+                                          strList **blockers);
 
 #endif /* ARM_CPU_MODELS_H */
