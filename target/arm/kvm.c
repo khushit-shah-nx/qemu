@@ -1316,6 +1316,21 @@ kvm_arm_set_idreg_field(ARMCPU *cpu, ARM64SysRegField *field,
 
     reg = &arm64_id_regs[index];
 
+    if (index == DCZID_EL0_IDX) {
+        /* Not exposed by KVM; compare with the host value */
+        asm volatile("mrs %0, DCZID_EL0" : "=r" (current));
+        currentfv = extract64(current, lower, length);
+        if (currentfv != newfv) {
+            error_setg(errp,
+                "ID register field %s.%s: fail to apply new value=0x%"
+                PRIx64" (current is 0x%"PRIx64")",
+                reg->name, field->name, newfv, currentfv);
+            return -1;
+        }
+        *appliedfv = currentfv;
+        return 0;
+    }
+
     kvm_idx = idregs_sysreg_to_kvm_reg(id_register_sysreg[index]);
 
     ret = read_sys_reg64(fd, &current, kvm_idx);
