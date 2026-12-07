@@ -836,6 +836,35 @@ static ARM64SysRegField *arm_sysreg_get_field(ARM64SysReg *reg, int bit)
 }
 
 /*
+ * List of ID registers and fields, which cannot/should not be written to
+ * KVM in normal scenario.
+ */
+static const char * const sysreg_prop_skiplist[] = {
+    "SMIDR_EL1", /* no KVM SME support; not exposed by KVM */
+    "CLIDR_EL1", /* no proper support in QEMU to expose cache ID regs */
+    "CCSIDR_EL1", /* ... */
+    "CCSIDR2_EL1", /* ... */
+    "GMID_EL1", /* not exposed by KVM; genuine miss when mte is enabled */
+    "MPIDR_EL1", /* per-vCPU instance */
+    "SYSREG_ID_AA64PFR0_EL1_GIC", /* owned by gic-version */
+    "SYSREG_ID_PFR1_EL1_GIC", /* ... */
+};
+
+static bool aarch64_sysreg_prop_skipped(const ARM64SysReg *reg,
+                                        const char *prop_name)
+{
+    for (int i = 0; i < ARRAY_SIZE(sysreg_prop_skiplist); i++) {
+        const char *entry = sysreg_prop_skiplist[i];
+
+        if ((reg->name && g_str_equal(entry, reg->name)) ||
+            g_str_equal(entry, prop_name)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/*
  * SYSREG properties that are known to map to vCPU init flags and should be
  * pre-applied or checked for consistency before vCPU is created.
  */
@@ -1146,6 +1175,11 @@ aarch64_add_one_idreg_properties(Object *obj, ARM64SysReg *reg)
             prop_name = g_strdup_printf("SYSREG_%s", reg->name);
         } else {
             prop_name = g_strdup_printf("SYSREG_%s_%s", reg->name, field->name);
+        }
+
+        if (aarch64_sysreg_prop_skipped(reg, prop_name)) {
+            g_free(prop_name);
+            continue;
         }
 
         object_property_add(obj, prop_name, "uint64", &uint64_type_info,
