@@ -117,6 +117,119 @@ static void arm_cpu_apply_machine_defaults(Object *obj)
     }
 }
 
+
+CpuPropertyInfoList *qmp_query_cpu_props_info(Error **errp)
+{
+    CpuPropertyInfoList *head = NULL;
+    ObjectPropertyIterator iter;
+    ObjectProperty *prop;
+    Error *err = NULL;
+    ObjectClass *oc;
+    Object *obj;
+    int fdarray[3];
+    int fd = -1;
+
+    if (!kvm_enabled()) {
+        error_setg(errp, "query-cpu-props-info requires KVM");
+        return NULL;
+    }
+
+    oc = cpu_class_by_name(TYPE_ARM_CPU, "host");
+    if (!oc) {
+        error_setg(errp, "The 'host' CPU type is not available");
+        return NULL;
+    }
+
+    /* Spin up a scratch "host" vCPU object and walk its QOM properties. */
+    obj = object_new_with_class(oc);
+
+    arm_cpu_apply_machine_defaults(obj);
+
+    arm_cpu_finalize_features(ARM_CPU(obj), &err);
+    if (err) {
+        error_propagate(errp, err);
+        object_unref(obj);
+        return NULL;
+    }
+
+    fd = kvm_arm_create_init_scratch_vcpu(ARM_CPU(obj), fdarray, errp);
+    if (fd < 0) {
+        goto bail_out;
+    }
+
+    object_property_iter_init(&iter, obj);
+    while ((prop = object_property_iter_next(&iter))) {
+        CpuPropertyInfo *info;
+
+        if (g_str_has_prefix(prop->name, "SYSREG_")) {
+            const ARM64SysRegField *field = prop->opaque;
+            CpuPropertyValueRangeList *ranges = NULL;
+            size_t k;
+            uint64_t host_val = extract64(ARM_CPU(obj)->isar.idregs[field->index],
+                                          field->shift, field->length);
+            g_autoptr(GArray) vs = kvm_arm_field_get_supported_values(field,
+                                    host_val);
+
+            info = g_new0(CpuPropertyInfo, 1);
+            info->name = g_strdup(prop->name);
+            info->type = CPU_PROPERTY_TYPE_NUMBER;
+
+            for (k = 0; k < vs->len; k++) {
+                ArmFieldRange *src = &g_array_index(vs, ArmFieldRange, k);
+                CpuPropertyValueRange *r = g_new0(CpuPropertyValueRange, 1);
+
+                r->min = src->min;
+                r->max = src->max;
+                QAPI_LIST_PREPEND(ranges, r);
+            }
+            info->u.number.supported_values = ranges;
+        } else if (g_strv_contains(cpu_model_advertised_features, prop->name)) {
+            bool cur = object_property_get_bool(obj, prop->name, &error_abort);
+            boolList *values = NULL;
+            bool support_false;
+            bool support_true;
+
+            info = g_new0(CpuPropertyInfo, 1);
+            info->name = g_strdup(prop->name);
+            info->type = CPU_PROPERTY_TYPE_BOOLEAN;
+
+            if (g_str_equal(prop->name, "aarch64")) {
+                support_true = true;
+                support_false = kvm_arm_aarch32_supported();
+            } else if (g_str_equal(prop->name, "kvm-steal-time")) {
+                support_false = true;
+                support_true = ARM_CPU(obj)->kvm_steal_time != ON_OFF_AUTO_OFF;
+            } else if (g_str_has_prefix(prop->name, "kvm-no-adjvtime")) {
+                support_false = true;
+                support_true = true;
+            } else {
+                /* Other legacy props, "off" is always supported */
+                support_false = true;
+                support_true = cur;
+            }
+
+            if (support_false) {
+                QAPI_LIST_PREPEND(values, false);
+            }
+            if (support_true) {
+                QAPI_LIST_PREPEND(values, true);
+            }
+            info->u.boolean.supported_values = values;
+        } else {
+            continue;
+        }
+
+        QAPI_LIST_PREPEND(head, info);
+    }
+bail_out:
+    if (fd >= 0) {
+        kvm_arm_destroy_scratch_host_vcpu(fdarray);
+        CPU(obj)->kvm_fd = -1;
+    }
+    object_unref(obj);
+    return head;
+}
+
 CpuModelExpansionInfo *
 qmp_query_arm_cpu_model_expansion(CpuModelExpansionType type,
                                   CpuModelInfo *model,
